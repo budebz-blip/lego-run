@@ -14,28 +14,28 @@ export function applyStudioEnvironment(
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.08).texture;
   scene.environment = envTex;
   if ('environmentIntensity' in scene) {
-    (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.26;
+    (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.34;
   }
   pmrem.dispose();
 }
 
 export function getPlasticMaterial(
   color: string,
-  roughness = 0.44,
+  roughness = 0.36,
   metalness = 0.0,
   emissive = '#000000',
   emissiveIntensity = 0,
 ): THREE.MeshPhysicalMaterial {
-  const key = `satin-${color}-${roughness}-${metalness}-${emissive}-${emissiveIntensity}`;
+  const key = `satin2-${color}-${roughness}-${metalness}-${emissive}-${emissiveIntensity}`;
   const existing = materialCache.get(key) as THREE.MeshPhysicalMaterial | undefined;
   if (existing) return existing;
   const mat = new THREE.MeshPhysicalMaterial({
     color,
     roughness,
     metalness,
-    clearcoat: metalness > 0.2 ? 0.35 : 0.14,
-    clearcoatRoughness: 0.38,
-    reflectivity: 0.32,
+    clearcoat: metalness > 0.2 ? 0.42 : 0.24,
+    clearcoatRoughness: 0.28,
+    reflectivity: 0.4,
     emissive,
     emissiveIntensity,
   });
@@ -208,20 +208,20 @@ export function createMinifigFaceTexture(skinColor: string): THREE.CanvasTexture
 
     const cx = 256;
 
-    // Two classic crisp solid black dot eyes
-    ctx.fillStyle = '#111827';
-    for (const ex of [cx - 32, cx + 32]) {
+    // Two classic crisp solid black dot eyes (spaced cleanly in upper-middle third)
+    ctx.fillStyle = '#141414';
+    for (const ex of [cx - 26, cx + 26]) {
       ctx.beginPath();
-      ctx.arc(ex, 102, 13.5, 0, Math.PI * 2);
+      ctx.ellipse(ex, 106, 9.5, 10.5, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Iconic clean rounded black smile arc
-    ctx.strokeStyle = '#111827';
-    ctx.lineWidth = 11;
+    // Gentle classic tight black smile arc sitting right beneath the eyes
+    ctx.strokeStyle = '#141414';
+    ctx.lineWidth = 6.5;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(cx, 128, 36, 0.22 * Math.PI, 0.78 * Math.PI, false);
+    ctx.arc(cx, 122, 30, 0.28 * Math.PI, 0.72 * Math.PI, false);
     ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(canvas);

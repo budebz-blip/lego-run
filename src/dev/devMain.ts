@@ -457,26 +457,29 @@ function renderPartInspector(partId: string): void {
     stage,
     (renderer, w, h) => {
       const scene = new THREE.Scene();
-      scene.background = createSkyTexture('#1e3a8a', '#60a5fa');
+      scene.background = new THREE.Color('#0b0c18');
       applyStudioEnvironment(renderer, scene);
-      const cam = new THREE.PerspectiveCamera(36, w / h, 0.1, 30);
-      cam.position.set(0, 1.85, 5.2);
-      cam.lookAt(0, 1.15, 0);
+      const cam = new THREE.PerspectiveCamera(34, w / h, 0.1, 30);
+      cam.position.set(0, 1.48, 5.1);
+      cam.lookAt(0, 1.32, 0);
 
-      scene.add(new THREE.HemisphereLight('#ffffff', '#64748b', 1.3));
-      const key = new THREE.DirectionalLight('#fff7ed', 1.3);
-      key.position.set(4, 7, 6);
+      scene.add(new THREE.HemisphereLight('#ffffff', '#334155', 0.95));
+      const key = new THREE.DirectionalLight('#fffaf0', 1.25);
+      key.position.set(3.5, 6.5, 6.0);
       scene.add(key);
+      const rim = new THREE.DirectionalLight('#93c5fd', 0.45);
+      rim.position.set(-4, 3, -3);
+      scene.add(rim);
 
       const pedestal = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.3, 1.45, 0.35, 24),
-        getPlasticMaterial('#facc15', 0.22, 0.2),
+        new THREE.CylinderGeometry(1.3, 1.45, 0.22, 28),
+        getPlasticMaterial('#1e293b', 0.6, 0.05),
       );
-      pedestal.position.y = -0.18;
+      pedestal.position.y = -0.11;
       scene.add(pedestal);
       scene.add(minifig.group);
 
-      let yaw = 0.35;
+      let yaw = 0.0;
       return {
         render(dt) {
           minifig.group.rotation.y += (yaw - minifig.group.rotation.y) * Math.min(1, dt * 10);

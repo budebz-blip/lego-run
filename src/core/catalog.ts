@@ -59,13 +59,13 @@ export const MINIFIG_CATALOG: CatalogPart[] = [
 ];
 
 export const STARTER_LOADOUT: MinifigLoadout = {
-  skinColor: '#facc15',
-  hairId: 'hair-swoop',
+  skinColor: '#ffdd00',
+  hairId: 'hair-none',
   hairColor: '#78350f',
   shirtId: 'shirt-plain',
-  shirtColor: '#ef4444',
+  shirtColor: '#e3000b',
   pantsId: 'pants-plain',
-  pantsColor: '#1d4ed8',
+  pantsColor: '#0067c5',
   accessoryId: 'acc-none',
   accessoryColor: '#f43f5e',
 };
