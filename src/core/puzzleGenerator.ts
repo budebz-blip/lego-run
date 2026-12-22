@@ -34,11 +34,13 @@ function pickWeightedWord(
   rng: () => number,
   world: WorldId,
   mastery: Record<string, number>,
+  solvedCounts: Record<string, number>,
 ): WordEntry {
   const weights = candidates.map((entry) => {
     const currentWorldBonus = entry.world === world ? 2.5 : 1.0;
     const mistakeBoost = (mastery[entry.id] ?? 0) * 3.0;
-    return currentWorldBonus + mistakeBoost;
+    const seenFactor = 1 / (1 + (solvedCounts[entry.id] ?? 0) * 2.5);
+    return (currentWorldBonus + mistakeBoost) * seenFactor;
   });
   const total = weights.reduce((acc, v) => acc + v, 0);
   let r = rng() * total;
@@ -54,12 +56,13 @@ function pickTarget(
   rng: () => number,
   mastery: Record<string, number>,
   excludeWordIds: string[],
+  solvedCounts: Record<string, number>,
   filter?: (entry: WordEntry) => boolean,
 ): WordEntry {
   const all = getWordsForWorld(world, true).filter((w) => (filter ? filter(w) : true));
   const filtered = all.filter((w) => !excludeWordIds.includes(w.id));
   const pool = filtered.length > 0 ? filtered : all;
-  return pickWeightedWord(pool, rng, world, mastery);
+  return pickWeightedWord(pool, rng, world, mastery, solvedCounts);
 }
 
 const ALL_V1_TYPES: PuzzleType[] = [
@@ -122,7 +125,7 @@ export function generatePuzzle(
   const syllableTint = getSyllableTintEnabled(world);
 
   if (type === 'read-to-picture') {
-    const target = pickTarget(world, rng, mastery, excludeWordIds);
+    const target = pickTarget(world, rng, mastery, excludeWordIds, solvedCounts);
     const otherWords = shuffle(
       getWordsForWorld(world, true).filter((w) => w.id !== target.id),
       rng,
@@ -144,7 +147,7 @@ export function generatePuzzle(
   }
 
   if (type === 'picture-to-word') {
-    const target = pickTarget(world, rng, mastery, excludeWordIds);
+    const target = pickTarget(world, rng, mastery, excludeWordIds, solvedCounts);
     const numDistractors = world <= 2 ? 2 : 3;
     const distractors = shuffle(target.lookalikes, rng).slice(0, numDistractors);
     const choices = shuffle(
@@ -178,7 +181,7 @@ export function generatePuzzle(
   }
 
   if (type === 'grapheme-scramble') {
-    const target = pickTarget(world, rng, mastery, excludeWordIds);
+    const target = pickTarget(world, rng, mastery, excludeWordIds, solvedCounts);
     const isMastered = (solvedCounts[target.id] ?? 0) >= 1;
     const slots: ScrambleSlot[] = target.graphemes.map((g, index) => {
       const isSilent = target.silentIndices.includes(index);
@@ -233,6 +236,7 @@ export function generatePuzzle(
       rng,
       mastery,
       excludeWordIds,
+      solvedCounts,
       (w) => w.syllables.length >= 2,
     );
     const otherSyllables = shuffle(
@@ -269,7 +273,7 @@ export function generatePuzzle(
   }
 
   if (type === 'missing-brick') {
-    const target = pickTarget(world, rng, mastery, excludeWordIds);
+    const target = pickTarget(world, rng, mastery, excludeWordIds, solvedCounts);
     // Silent final letters must NEVER be blanked out (no guessing without audio)
     const eligibleIndices = target.graphemes
       .map((_, idx) => idx)
@@ -302,7 +306,7 @@ export function generatePuzzle(
 
   // word-match
   const count = world <= 2 ? 2 : 3;
-  const target = pickTarget(world, rng, mastery, excludeWordIds);
+  const target = pickTarget(world, rng, mastery, excludeWordIds, solvedCounts);
   const others = shuffle(
     getWordsForWorld(world, true).filter((w) => w.id !== target.id),
     rng,

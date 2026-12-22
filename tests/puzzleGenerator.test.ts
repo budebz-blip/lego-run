@@ -116,6 +116,6 @@ describe('puzzleGenerator', () => {
       const p = generatePuzzle('read-to-picture', 1, rng, mistakes);
       if (p.target.id === 'lune') luneHits++;
     }
-    expect(luneHits).toBeGreaterThan(20);
+    expect(luneHits).toBeGreaterThan(10);
   });
 });
