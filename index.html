@@ -10,13 +10,27 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <title>Brique Lecture</title>
   </head>
-  <body>
+  <body style="background:#1e3a8a;">
     <div id="app">
       <canvas id="game-canvas"></canvas>
       <div id="iris-overlay" aria-hidden="true"></div>
       <div id="ui-root"></div>
       <div id="rotate-prompt" hidden></div>
     </div>
+    <script>
+      window.addEventListener('error', function (e) {
+        var box = document.createElement('div');
+        box.style.cssText = 'position:fixed;bottom:8px;left:8px;right:8px;z-index:9999;background:#7f1d1d;color:#fff;padding:10px;border-radius:8px;font:12px monospace;white-space:pre-wrap;';
+        box.textContent = (e.message || 'Error') + '\n' + (e.filename || '') + ':' + (e.lineno || '');
+        document.body.appendChild(box);
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        var box = document.createElement('div');
+        box.style.cssText = 'position:fixed;bottom:8px;left:8px;right:8px;z-index:9999;background:#7f1d1d;color:#fff;padding:10px;border-radius:8px;font:12px monospace;white-space:pre-wrap;';
+        box.textContent = 'Promise: ' + String(e.reason);
+        document.body.appendChild(box);
+      });
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

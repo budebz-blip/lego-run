@@ -9,18 +9,26 @@ let sharedCoinFaceMat: THREE.MeshPhysicalMaterial | null = null;
 let sharedCoinEdgeMat: THREE.MeshPhysicalMaterial | null = null;
 let sharedPlusFiveTex: THREE.CanvasTexture | null = null;
 
-/** Attaches a soft studio PMREM environment for gentle satin ABS plastic shading (not mirror-shiny). */
+let sharedEnvTex: THREE.Texture | null = null;
+
+/** Attaches a soft studio PMREM environment for gentle satin ABS plastic shading (reused across all scenes for mobile GPU efficiency). */
 export function applyStudioEnvironment(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
 ): void {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.08).texture;
-  scene.environment = envTex;
-  if ('environmentIntensity' in scene) {
-    (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.34;
+  try {
+    if (!sharedEnvTex) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      sharedEnvTex = pmrem.fromScene(new RoomEnvironment(), 0.08).texture;
+      pmrem.dispose();
+    }
+    scene.environment = sharedEnvTex;
+    if ('environmentIntensity' in scene) {
+      (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.34;
+    }
+  } catch {
+    // Gracefully skip PMREM on GPUs that reject float cubemaps
   }
-  pmrem.dispose();
 }
 
 export function getPlasticMaterial(
