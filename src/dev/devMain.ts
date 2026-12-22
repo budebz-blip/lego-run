@@ -42,6 +42,7 @@ type Selection =
   | { kind: 'preset'; presetId: string }
   | { kind: 'room'; world: WorldId }
   | { kind: 'worldmap' }
+  | { kind: 'backgrounds' }
   | { kind: 'props' }
   | { kind: 'level'; levelId: string; stretchIndex: 0 | 1 | 2 }
   | { kind: 'puzzle'; puzzleType: PuzzleType; world: WorldId };
@@ -120,6 +121,8 @@ function selKey(s: Selection): string {
       return `room:${s.world}`;
     case 'worldmap':
       return 'worldmap';
+    case 'backgrounds':
+      return 'backgrounds';
     case 'props':
       return 'props';
     case 'level':
@@ -263,6 +266,11 @@ function renderTree(): void {
   // 3D Mario-style island overworld map
   if (matches('carte iles islands overworld map 3d monde')) {
     assetsChildren.appendChild(makeLeaf('🏝️ Carte 3D (Îles)', { kind: 'worldmap' }, '#38bdf8'));
+  }
+
+  // Generated panoramic world backgrounds
+  if (matches('fonds backgrounds images niveaux decors')) {
+    assetsChildren.appendChild(makeLeaf('🖼️ Fonds de Niveaux (6)', { kind: 'backgrounds' }, '#a855f7'));
   }
 
   // 3D World Props
@@ -745,6 +753,36 @@ function renderWorldMapInspector(): void {
     window.removeEventListener('pointerup', onUp);
     renderer.dispose();
   };
+}
+
+function renderBackgroundsGallery(): void {
+  mainEl.innerHTML = `
+    <div class="dev-header">
+      <div>
+        <h1>🖼️ Fonds de Niveaux (6 Mondes)</h1>
+        <p>Images panoramiques douces générées avec Nano Banana (avec voile atmosphérique en jeu pour garder les plateformes très lisibles).</p>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;" id="bg-grid"></div>
+  `;
+  const grid = mainEl.querySelector('#bg-grid')!;
+  for (const w of WORLDS) {
+    const theme = WORLD_THEMES[w];
+    const card = document.createElement('div');
+    card.className = 'dev-card';
+    card.style.padding = '12px';
+    card.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <strong>Monde ${w} · ${escapeHtml(theme.name)}</strong>
+        <button class="dev-btn" data-open-lvl="w${w}-l1">Voir en 3D →</button>
+      </div>
+      <img src="/images/backgrounds/world-${w}.jpg" alt="Monde ${w}" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:1px solid #334155;display:block;" />
+    `;
+    card.querySelector('[data-open-lvl]')?.addEventListener('click', () => {
+      select({ kind: 'level', levelId: `w${w}-l1`, stretchIndex: 0 });
+    });
+    grid.appendChild(card);
+  }
 }
 
 function renderPropsShowcase(): void {
@@ -1252,6 +1290,8 @@ function renderMain(): void {
     renderRoomInspector(current.world);
   } else if (current.kind === 'worldmap') {
     renderWorldMapInspector();
+  } else if (current.kind === 'backgrounds') {
+    renderBackgroundsGallery();
   } else if (current.kind === 'props') {
     renderPropsShowcase();
   } else if (current.kind === 'level') {

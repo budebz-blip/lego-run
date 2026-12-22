@@ -11,6 +11,7 @@ export class StudioScene {
   private targetYaw = 0.35;
   private currentYaw = 0.35;
   private offsetX = -1.2;
+  private popTimer = 0;
 
   constructor(initialLoadout: MinifigLoadout) {
     this.scene.background = createSkyTexture('#3b82f6', '#dbeafe');
@@ -55,7 +56,8 @@ export class StudioScene {
 
   setLoadout(loadout: MinifigLoadout): void {
     this.minifig.setLoadout(loadout);
-    this.minifig.setPose('cheer');
+    this.minifig.setPose('idle');
+    this.popTimer = 0.18;
   }
 
   rotateBy(deltaX: number): void {
@@ -65,6 +67,13 @@ export class StudioScene {
   update(dt: number): void {
     this.currentYaw += (this.targetYaw - this.currentYaw) * Math.min(1, dt * 10);
     this.turntable.rotation.y = this.currentYaw;
+    if (this.popTimer > 0) {
+      this.popTimer = Math.max(0, this.popTimer - dt);
+      const bump = 1 + Math.sin((this.popTimer / 0.18) * Math.PI) * 0.06;
+      this.minifig.group.scale.setScalar(1.38 * bump);
+    } else {
+      this.minifig.group.scale.setScalar(1.38);
+    }
     this.minifig.update(dt);
   }
 }

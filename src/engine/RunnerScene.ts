@@ -39,6 +39,11 @@ export class RunnerScene {
   private readonly minifig: MinifigController;
   private readonly worldGroup = new THREE.Group();
   private readonly fxGroup = new THREE.Group();
+  private readonly bgTextureLoader = new THREE.TextureLoader();
+  private readonly bgTextureCache = new Map<number, THREE.Texture>();
+  private readonly bgBackdrop: THREE.Mesh;
+  private readonly bgScrim: THREE.Mesh;
+  private activeBgTex: THREE.Texture | null = null;
   private readonly platformMeshes = new Map<string, THREE.Object3D>();
   private readonly studMeshes = new Map<string, THREE.Object3D>();
   private readonly slimeMeshes = new Map<string, THREE.Group>();
@@ -73,6 +78,31 @@ export class RunnerScene {
     this.scene.add(this.worldGroup);
     this.scene.add(this.fxGroup);
 
+    // Wide parallax backdrop plane + subtle atmospheric scrim so foreground platforms stay crisp!
+    this.bgBackdrop = new THREE.Mesh(
+      new THREE.PlaneGeometry(76, 42),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', depthWrite: false, fog: false }),
+    );
+    this.bgBackdrop.position.set(4, 4.5, -24);
+    this.bgBackdrop.renderOrder = -2;
+    this.bgBackdrop.visible = false;
+    this.scene.add(this.bgBackdrop);
+
+    this.bgScrim = new THREE.Mesh(
+      new THREE.PlaneGeometry(78, 44),
+      new THREE.MeshBasicMaterial({
+        color: '#ffffff',
+        transparent: true,
+        opacity: 0.1,
+        depthWrite: false,
+        fog: false,
+      }),
+    );
+    this.bgScrim.position.set(4, 4.5, -23.5);
+    this.bgScrim.renderOrder = -1;
+    this.bgScrim.visible = false;
+    this.scene.add(this.bgScrim);
+
     this.minifig = createMinifig(initialLoadout);
     // Face +X (right along the side-scroll track)
     this.minifig.group.rotation.y = Math.PI / 2;
@@ -94,29 +124,41 @@ export class RunnerScene {
 
     const theme = WORLD_THEMES[stretch.world];
     this.scene.background = createSkyTexture(theme.skyTop, theme.skyBottom);
-    this.scene.fog = new THREE.Fog(theme.fogColor, 26, 75);
+    this.scene.fog = new THREE.Fog(theme.fogColor, 34, 95);
 
-    // Distant parallax brick hills & clouds
-    const hillMat = getPlasticMaterial(theme.platformColors[1], 0.55, 0.02);
-    for (let i = -2; i < 16; i++) {
-      const h = 4 + (i % 3) * 2.4;
-      const hill = new THREE.Mesh(
-        new THREE.BoxGeometry(8 + (i % 2) * 3, h, 3),
-        hillMat,
+    // Load world-specific Nano Banana panoramic backdrop with gentle haze scrim
+    (this.bgScrim.material as THREE.MeshBasicMaterial).color.set(theme.fogColor);
+    const applyBgTex = (tex: THREE.Texture): void => {
+      if (this.currentStretch?.world !== stretch.world) return;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.MirroredRepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.repeat.set(1.15, 1);
+      const mat = this.bgBackdrop.material as THREE.MeshBasicMaterial;
+      mat.map = tex;
+      mat.needsUpdate = true;
+      this.activeBgTex = tex;
+      this.bgBackdrop.visible = true;
+      this.bgScrim.visible = true;
+    };
+
+    const cachedBg = this.bgTextureCache.get(stretch.world);
+    if (cachedBg) {
+      applyBgTex(cachedBg);
+    } else {
+      this.bgBackdrop.visible = false;
+      this.bgScrim.visible = false;
+      this.bgTextureLoader.load(
+        `/images/backgrounds/world-${stretch.world}.jpg`,
+        (loaded) => {
+          this.bgTextureCache.set(stretch.world, loaded);
+          applyBgTex(loaded);
+        },
+        undefined,
+        () => {
+          // Keep clean sky gradient fallback if image not present
+        },
       );
-      hill.position.set(i * 9.5, -2.5 + h / 2, -11 - (i % 3) * 3);
-      this.worldGroup.add(hill);
-    }
-
-    const cloudMat = getPlasticMaterial('#ffffff', 0.45, 0);
-    for (let i = 0; i < 18; i++) {
-      const cloud = new THREE.Group();
-      const base = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.9, 1.2), cloudMat);
-      const puff = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.85, 1.1), cloudMat);
-      puff.position.set(0, 0.72, 0);
-      cloud.add(base, puff);
-      cloud.position.set(i * 9 + (i % 2) * 2, 6.2 + (i % 3) * 1.3, -9 - (i % 2) * 4);
-      this.worldGroup.add(cloud);
     }
 
     // Intro pipe (after exiting a puzzle room!)
@@ -343,6 +385,13 @@ export class RunnerScene {
         sy = (Math.random() - 0.5) * mag;
       }
       this.camera.lookAt(this.camera.position.x + 0.6 + sx, this.camera.position.y - 2.3 + sy, 0);
+    }
+
+    // Keep parallax backdrop centered behind camera with gentle horizontal scrolling
+    this.bgBackdrop.position.set(this.camera.position.x + 1.5, this.camera.position.y - 0.5, -24);
+    this.bgScrim.position.set(this.camera.position.x + 1.5, this.camera.position.y - 0.5, -23.5);
+    if (this.activeBgTex) {
+      this.activeBgTex.offset.x = this.camera.position.x * 0.0055;
     }
 
     // Update stomp shockwave rings
