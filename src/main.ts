@@ -1,6 +1,6 @@
 import { ALL_LEVELS, getLevel, getNextLevelId } from './core/levelGenerator';
 import { createRunnerState, PHYSICS_CONSTANTS, stepRunner } from './core/physics';
-import { generatePuzzle } from './core/puzzleGenerator';
+import { generatePuzzle, pickLevelPuzzleTypes } from './core/puzzleGenerator';
 import {
   equipPart,
   loadSave,
@@ -13,6 +13,7 @@ import type {
   GameScreen,
   LevelSpec,
   PartCategory,
+  PuzzleType,
   RunnerState,
   SaveState,
   WorldId,
@@ -36,6 +37,7 @@ const scenes = new SceneManager(canvas, save.loadout);
 
 let screen: GameScreen = 'title';
 let activeLevel: LevelSpec = getLevel(save.unlockedLevelIds[0] ?? 'w1-l1');
+let levelPuzzleTypes: [PuzzleType, PuzzleType, PuzzleType] = activeLevel.puzzleTypes;
 let stretchIdx: 0 | 1 | 2 = 0;
 let runnerState: RunnerState | null = null;
 let runnerHud: RunnerHudHandles | null = null;
@@ -113,7 +115,7 @@ function showTitle(): void {
   uiRoot.innerHTML = `
     <div class="title-screen">
       <div class="title-card">
-        <h1 class="game-logo">Brique <span>Lecture</span></h1>
+        <h1 class="game-logo">Lego <span>go go go</span></h1>
         <div class="title-actions" style="margin-top:12px;">
           <button class="brick-btn green pulse title-play-btn" id="btn-play" aria-label="Play">
             ${mobileNeedsFs ? '<span class="fs-icon">⛶</span><span>▶</span>' : '▶'}
@@ -250,6 +252,7 @@ function showStudio(): void {
 
 function startLevel(levelId: string): void {
   activeLevel = getLevel(levelId);
+  levelPuzzleTypes = pickLevelPuzzleTypes(activeLevel.world, activeLevel.levelNumber, Math.random);
   stretchIdx = 0;
   heartsRemaining = PHYSICS_CONSTANTS.maxHearts;
   levelEarnedStuds = 0;
@@ -298,7 +301,7 @@ function enterPuzzleRoom(puzzleIndex: 0 | 1 | 2, afterFinalFlag = false): void {
       scenes.loadPuzzleRoom(activeLevel.world);
       scenes.setMode('puzzle');
 
-      const puzzleType = activeLevel.puzzleTypes[puzzleIndex];
+      const puzzleType = levelPuzzleTypes[puzzleIndex];
       const puzzle = generatePuzzle(
         puzzleType,
         activeLevel.world,

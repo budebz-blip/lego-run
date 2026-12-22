@@ -13,12 +13,12 @@ interface IslandLayout {
 }
 
 const ISLANDS: IslandLayout[] = [
-  { world: 1, pos: new THREE.Vector3(-14.5, 0, 3.2), radius: 3.1, baseColor: '#92400e', topColor: '#22c55e' },
-  { world: 2, pos: new THREE.Vector3(-8.8, 0, -2.8), radius: 3.0, baseColor: '#ca8a04', topColor: '#fde047' },
-  { world: 3, pos: new THREE.Vector3(-2.6, 0.2, 3.0), radius: 3.1, baseColor: '#78350f', topColor: '#15803d' },
-  { world: 4, pos: new THREE.Vector3(3.2, 1.0, -2.9), radius: 3.0, baseColor: '#cbd5e1', topColor: '#f8fafc' },
-  { world: 5, pos: new THREE.Vector3(9.2, 0.3, 2.8), radius: 3.1, baseColor: '#292524', topColor: '#44403c' },
-  { world: 6, pos: new THREE.Vector3(15.2, 0.8, -2.2), radius: 3.3, baseColor: '#475569', topColor: '#64748b' },
+  { world: 1, pos: new THREE.Vector3(-8.4, 0, 4.4), radius: 2.95, baseColor: '#92400e', topColor: '#22c55e' },
+  { world: 2, pos: new THREE.Vector3(0.0, 0, 4.6), radius: 2.9, baseColor: '#ca8a04', topColor: '#fde047' },
+  { world: 3, pos: new THREE.Vector3(8.4, 0.2, 4.2), radius: 2.95, baseColor: '#78350f', topColor: '#15803d' },
+  { world: 4, pos: new THREE.Vector3(8.2, 0.9, -4.4), radius: 2.9, baseColor: '#cbd5e1', topColor: '#f8fafc' },
+  { world: 5, pos: new THREE.Vector3(0.0, 0.3, -4.6), radius: 2.95, baseColor: '#292524', topColor: '#44403c' },
+  { world: 6, pos: new THREE.Vector3(-8.2, 0.7, -4.2), radius: 3.15, baseColor: '#475569', topColor: '#64748b' },
 ];
 
 interface IslandVisual {
@@ -606,18 +606,20 @@ export class WorldMapScene {
 
     this.minifig.update(dt);
 
-    // Smooth Mario-style top-down / angled camera tracking the character (+ gentle drag offset)
-    const desiredFocus = this.minifig.group.position.clone();
-    desiredFocus.x = THREE.MathUtils.clamp(desiredFocus.x * 0.72 + this.manualPanX, -11.5, 12.0);
-    desiredFocus.z = THREE.MathUtils.clamp(desiredFocus.z * 0.45 + this.manualPanZ, -3.5, 3.5);
+    // Frame all 6 islands simultaneously without requiring side-scrolling!
+    const desiredFocus = new THREE.Vector3(
+      THREE.MathUtils.clamp(this.manualPanX * 0.45, -3.5, 3.5),
+      0.3,
+      THREE.MathUtils.clamp(this.manualPanZ * 0.45 + 0.35, -2.5, 3.0),
+    );
     this.camFocus.lerp(desiredFocus, Math.min(1, dt * 5.2));
 
     const portrait = this.camera.aspect < 0.85;
     this.camera.position.set(
       this.camFocus.x,
-      portrait ? 22.5 : 18.0,
-      this.camFocus.z + (portrait ? 22.0 : 17.5),
+      portrait ? 28.0 : 21.5,
+      this.camFocus.z + (portrait ? 29.0 : 20.5),
     );
-    this.camera.lookAt(this.camFocus.x, 0.3, this.camFocus.z - 0.5);
+    this.camera.lookAt(this.camFocus.x, 0.2, this.camFocus.z - 0.2);
   }
 }

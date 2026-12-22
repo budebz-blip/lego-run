@@ -47,17 +47,17 @@ describe('curriculum', () => {
 });
 
 describe('wordBank', () => {
-  it('has 8 unique concrete words per world (48 total)', () => {
+  it('has 20 unique concrete words per world (120 total)', () => {
     const ids = new Set<string>();
     for (const w of WORLDS) {
       const words = getWordsForWorld(w, false);
-      expect(words.length).toBe(8);
+      expect(words.length).toBe(20);
       for (const entry of words) {
         expect(ids.has(entry.id)).toBe(false);
         ids.add(entry.id);
       }
     }
-    expect(WORD_BANK.length).toBe(48);
+    expect(WORD_BANK.length).toBe(120);
   });
 
   it('keeps graphemes, syllables, and canonical spelling consistent', () => {
