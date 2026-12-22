@@ -156,17 +156,17 @@ export class PuzzleRoomScene {
     }
     this.minifig.update(dt);
 
-    // Subtle alive camera framing: in portrait, pull back & raise target so the puzzle card sits cleanly above the live minifig!
+    // Subtle alive camera framing: zoomed out to reveal the full room, pipes, lanterns & minifigure
     const portrait = this.camera.aspect < 0.85;
     if (portrait) {
-      this.minifig.group.position.set(-1.55, 0, 1.4);
+      this.minifig.group.position.set(-1.65, 0, 1.3);
       this.minifig.group.rotation.y = 0.28;
-      this.camera.position.set(0.2 + Math.sin(this.time * 0.5) * 0.12, 4.4, 13.8);
-      this.camera.lookAt(0.2, 3.0, 0);
+      this.camera.position.set(0.2 + Math.sin(this.time * 0.5) * 0.12, 4.9, 16.5);
+      this.camera.lookAt(0.2, 3.1, 0);
     } else {
       this.minifig.group.position.set(-4.1, 0, 0.8);
       this.minifig.group.rotation.y = 0.55;
-      this.camera.position.set(0.6 + Math.sin(this.time * 0.5) * 0.16, 2.9, 10.6);
+      this.camera.position.set(0.6 + Math.sin(this.time * 0.5) * 0.16, 3.2, 12.8);
       this.camera.lookAt(0.2, 2.0, 0);
     }
 

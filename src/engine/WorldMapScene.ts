@@ -615,8 +615,8 @@ export class WorldMapScene {
     const portrait = this.camera.aspect < 0.85;
     this.camera.position.set(
       this.camFocus.x,
-      portrait ? 17.5 : 14.5,
-      this.camFocus.z + (portrait ? 17.2 : 13.8),
+      portrait ? 22.5 : 18.0,
+      this.camFocus.z + (portrait ? 22.0 : 17.5),
     );
     this.camera.lookAt(this.camFocus.x, 0.3, this.camFocus.z - 0.5);
   }

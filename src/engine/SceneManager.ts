@@ -91,20 +91,20 @@ export class SceneManager {
     const aspect = w / h;
     const portrait = aspect < 0.85;
 
-    this.runnerScene.camera.fov = portrait ? 52 : 42;
+    this.runnerScene.camera.fov = portrait ? 56 : 46;
     this.runnerScene.camera.aspect = aspect;
     this.runnerScene.camera.updateProjectionMatrix();
 
-    this.puzzleRoomScene.camera.fov = portrait ? 48 : 42;
+    this.puzzleRoomScene.camera.fov = portrait ? 52 : 46;
     this.puzzleRoomScene.camera.aspect = aspect;
     this.puzzleRoomScene.camera.updateProjectionMatrix();
 
-    this.studioScene.camera.fov = portrait ? 42 : 36;
+    this.studioScene.camera.fov = portrait ? 46 : 40;
     this.studioScene.camera.aspect = aspect;
     this.studioScene.camera.updateProjectionMatrix();
     this.studioScene.setFraming(this.mode === 'studio' ? 'studio' : 'title', portrait);
 
-    this.worldMapScene.camera.fov = portrait ? 50 : 40;
+    this.worldMapScene.camera.fov = portrait ? 54 : 44;
     this.worldMapScene.camera.aspect = aspect;
     this.worldMapScene.camera.updateProjectionMatrix();
   }

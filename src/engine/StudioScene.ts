@@ -53,12 +53,12 @@ export class StudioScene {
     if (portrait) {
       this.offsetX = 0;
       this.turntable.position.set(0, mode === 'studio' ? 0.9 : 0.3, 0);
-      this.camera.position.set(0, mode === 'studio' ? 1.25 : 1.4, mode === 'studio' ? 5.6 : 5.4);
+      this.camera.position.set(0, mode === 'studio' ? 1.35 : 1.5, mode === 'studio' ? 6.8 : 6.4);
       this.camera.lookAt(0, mode === 'studio' ? 0.95 : 0.85, 0);
     } else {
       this.offsetX = mode === 'title' ? -1.45 : -1.55;
       this.turntable.position.set(this.offsetX, 0, 0);
-      this.camera.position.set(0, 1.55, 5.4);
+      this.camera.position.set(0, 1.55, 6.4);
       this.camera.lookAt(0, 1.0, 0);
     }
   }

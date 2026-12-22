@@ -371,12 +371,15 @@ export class RunnerScene {
       Math.floor(state.invulnTimer * 16) % 2 === 0;
     this.minifig.update(dt);
 
-    // Smooth look-ahead side-view 2.5D camera (pulled back gently in portrait so upcoming gaps stay super visible!)
+    // Smooth look-ahead side-view 2.5D camera: zoomed out so more world is visible,
+    // with baseline platforms anchored at ~1/3 up from the bottom of the screen!
     if (followCamera) {
       const portrait = this.camera.aspect < 0.85;
-      const targetCamX = state.x + (portrait ? 3.0 : 4.4);
-      const targetCamY = Math.max(portrait ? 3.9 : 3.6, state.y + (portrait ? 2.8 : 3.0));
-      const targetCamZ = portrait ? 23.0 : 16.5;
+      const targetCamZ = portrait ? 29.0 : 22.0;
+      const targetCamX = state.x + (portrait ? 4.2 : 5.2);
+      const lookOffset = portrait ? 5.0 : 3.2;
+      const targetLookY = lookOffset + Math.max(0, state.y - 1.0) * 0.42;
+      const targetCamY = targetLookY + 1.4;
       this.camera.position.x += (targetCamX - this.camera.position.x) * Math.min(1, dt * 6);
       this.camera.position.y += (targetCamY - this.camera.position.y) * Math.min(1, dt * 4);
       this.camera.position.z += (targetCamZ - this.camera.position.z) * Math.min(1, dt * 4);
@@ -389,8 +392,8 @@ export class RunnerScene {
         sy = (Math.random() - 0.5) * mag;
       }
       this.camera.lookAt(
-        this.camera.position.x + (portrait ? 1.1 : 0.6) + sx,
-        this.camera.position.y - (portrait ? 2.4 : 2.3) + sy,
+        this.camera.position.x + (portrait ? 1.4 : 0.8) + sx,
+        this.camera.position.y - 1.4 + sy,
         0,
       );
     }
