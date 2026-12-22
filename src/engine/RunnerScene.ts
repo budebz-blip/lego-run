@@ -176,15 +176,15 @@ function getContactShadowTexture(): THREE.CanvasTexture {
   if (cached) return cached;
   const canvas = document.createElement('canvas');
   canvas.width = 128;
-  canvas.height = 64;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    const g = ctx.createRadialGradient(64, 32, 6, 64, 32, 56);
+    const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
     g.addColorStop(0.0, 'rgba(15, 23, 42, 0.52)');
-    g.addColorStop(0.6, 'rgba(15, 23, 42, 0.24)');
+    g.addColorStop(0.6, 'rgba(15, 23, 42, 0.22)');
     g.addColorStop(1.0, 'rgba(15, 23, 42, 0)');
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 128, 64);
+    ctx.fillRect(0, 0, 128, 128);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -829,11 +829,14 @@ export class RunnerScene {
       const plane = new THREE.Mesh(new THREE.PlaneGeometry(prop.w, prop.h), mat);
       plane.position.set(0, prop.h * 0.5, 0);
       plane.renderOrder = prop.interaction === 'perch' || prop.interaction === 'bouncy' ? 155 : 165;
+      plane.visible = false;
       group.add(plane);
 
       this.loadPropCellTexture(def.sheet, def.col, def.row, (cellTex) => {
+        if (this.currentStretch !== stretch) return;
         mat.map = cellTex;
         mat.needsUpdate = true;
+        plane.visible = true;
       });
 
       group.position.set(prop.x, prop.y, 0.16);
