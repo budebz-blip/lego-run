@@ -50,22 +50,53 @@ let activeStudioTab: PartCategory | 'presets' = 'presets';
 let jumpHeld = false;
 let jumpQueued = false;
 
-function requestLandscapeFullscreen(): void {
-  const el = document.documentElement;
-  if (!document.fullscreenElement) {
-    el.requestFullscreen?.().catch(() => {});
-    const orient = screenOrientationLock();
-    orient?.catch(() => {});
-  } else {
-    document.exitFullscreen?.().catch(() => {});
+type FullscreenElement = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+};
+
+type FullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+};
+
+function isMobileViewport(): boolean {
+  return window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 600;
+}
+
+function isFullscreen(): boolean {
+  const doc = document as FullscreenDocument;
+  return Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+}
+
+function enterFullscreen(): void {
+  if (isFullscreen()) return;
+  const el = document.documentElement as FullscreenElement;
+  try {
+    if (el.requestFullscreen) {
+      el.requestFullscreen().catch(() => {});
+    } else if (el.webkitRequestFullscreen) {
+      el.webkitRequestFullscreen();
+    }
+  } catch {
+    // Browser blocked or unsupported; continue playing normally.
   }
 }
 
-function screenOrientationLock(): Promise<void> | undefined {
-  const so = window.screen.orientation as ScreenOrientation & {
-    lock?: (orientation: string) => Promise<void>;
-  };
-  return so?.lock?.('landscape');
+function toggleFullscreen(): void {
+  const doc = document as FullscreenDocument;
+  if (!isFullscreen()) {
+    enterFullscreen();
+  } else {
+    try {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      } else if (doc.webkitExitFullscreen) {
+        doc.webkitExitFullscreen();
+      }
+    } catch {
+      // Ignore exit errors.
+    }
+  }
 }
 
 function saveState(next: SaveState): void {
@@ -78,21 +109,36 @@ function showTitle(): void {
   runnerState = null;
   runnerHud = null;
   scenes.setMode('title');
+  const mobileNeedsFs = isMobileViewport() && !isFullscreen();
   uiRoot.innerHTML = `
     <div class="title-screen">
       <div class="title-card">
         <h1 class="game-logo">Brique <span>Lecture</span></h1>
         <div class="title-actions" style="margin-top:12px;">
-          <button class="brick-btn green pulse" id="btn-play" style="font-size:28px;padding:12px 32px;" aria-label="Play">▶</button>
-          <button class="brick-btn yellow" id="btn-studio" style="font-size:26px;padding:12px 20px;" aria-label="Studio">🎨</button>
-          <button class="brick-btn blue" id="btn-fs" style="font-size:22px;padding:12px 16px;" aria-label="Fullscreen">⛶</button>
+          <button class="brick-btn green pulse title-play-btn" id="btn-play" aria-label="Play">
+            ${mobileNeedsFs ? '<span class="fs-icon">⛶</span><span>▶</span>' : '▶'}
+          </button>
+          <div class="title-sub-actions">
+            <button class="brick-btn yellow" id="btn-studio" style="font-size:26px;padding:12px 24px;" aria-label="Studio">🎨</button>
+            <button class="brick-btn blue" id="btn-fs" style="font-size:24px;padding:12px 20px;" aria-label="Fullscreen">⛶</button>
+          </div>
         </div>
       </div>
     </div>
   `;
-  uiRoot.querySelector('#btn-play')?.addEventListener('click', showMap);
-  uiRoot.querySelector('#btn-studio')?.addEventListener('click', showStudio);
-  uiRoot.querySelector('#btn-fs')?.addEventListener('click', requestLandscapeFullscreen);
+  uiRoot.querySelector('#btn-play')?.addEventListener('click', () => {
+    if (isMobileViewport()) {
+      enterFullscreen();
+    }
+    showMap();
+  });
+  uiRoot.querySelector('#btn-studio')?.addEventListener('click', () => {
+    if (isMobileViewport()) {
+      enterFullscreen();
+    }
+    showStudio();
+  });
+  uiRoot.querySelector('#btn-fs')?.addEventListener('click', toggleFullscreen);
 }
 
 function getDefaultLevelForWorld(world: WorldId): string {
@@ -126,7 +172,7 @@ function refreshMapHud(): void {
     },
     onOpenStudio: showStudio,
     onBackTitle: showTitle,
-    onToggleFullscreen: requestLandscapeFullscreen,
+    onToggleFullscreen: toggleFullscreen,
   });
 }
 
@@ -463,6 +509,10 @@ function loop(ts: number): void {
   scenes.renderFrame(dt, runnerState, pipeDiveTimer);
   requestAnimationFrame(loop);
 }
+
+document.addEventListener('fullscreenchange', () => {
+  if (screen === 'title') showTitle();
+});
 
 showTitle();
 requestAnimationFrame(loop);

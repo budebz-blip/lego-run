@@ -262,9 +262,34 @@ body {
 
 .title-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 10px;
+  align-items: center;
+  width: 100%;
+}
+
+.title-play-btn {
+  width: 100%;
+  min-height: 74px;
+  font-size: 38px;
+  padding: 14px 28px;
+  gap: 14px;
+}
+
+.title-play-btn .fs-icon {
+  font-size: 32px;
+  opacity: 0.92;
+}
+
+.title-sub-actions {
+  display: flex;
+  gap: 10px;
+  width: 100%;
   justify-content: center;
+}
+
+.title-sub-actions .brick-btn {
+  flex: 1;
 }
 
 /* Floating transparent HUD over 3D Mario-style island overworld */
