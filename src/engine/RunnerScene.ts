@@ -318,10 +318,14 @@ export class RunnerScene {
     } else {
       this.minifig.group.position.set(state.x, state.y, 0);
       this.minifig.group.rotation.y = Math.PI / 2;
-      this.minifig.setPose(state.grounded ? 'run' : 'jump');
+      this.minifig.setPose(
+        state.respawnFreezeTimer > 0 ? 'idle' : state.grounded ? 'run' : 'jump',
+      );
     }
     this.minifig.group.visible =
-      state.invulnTimer <= 0 || Math.floor(state.invulnTimer * 16) % 2 === 0;
+      state.respawnFreezeTimer > 0 ||
+      state.invulnTimer <= 0 ||
+      Math.floor(state.invulnTimer * 16) % 2 === 0;
     this.minifig.update(dt);
 
     // Smooth look-ahead side-view 2.5D camera (skipped when dev view OrbitControls owns the camera)

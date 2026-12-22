@@ -278,6 +278,7 @@ function showGameOver(): void {
 // Jump inputs (touch anywhere on canvas + spacebar / ArrowUp for desktop preview)
 canvas.addEventListener('pointerdown', (e) => {
   if (screen === 'runner' && !transitioning) {
+    if (runnerState && runnerState.respawnFreezeTimer > 0) return;
     jumpHeld = true;
     jumpQueued = true;
     runnerHud?.hideHint();
@@ -361,7 +362,13 @@ function loop(ts: number): void {
         }
       }
 
-      runnerHud?.update(runnerState.hearts, runnerState.maxHearts, save.studs, stretchIdx * 2);
+      runnerHud?.update(
+        runnerState.hearts,
+        runnerState.maxHearts,
+        save.studs,
+        stretchIdx * 2,
+        runnerState.respawnFreezeTimer,
+      );
     }
   }
 

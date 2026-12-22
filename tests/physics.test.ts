@@ -137,4 +137,41 @@ describe('physics', () => {
     const evs2 = stepRunner(fState, flagStretch, 1 / 30, { jumpHeld: false, jumpJustPressed: false });
     expect(evs2.some((e) => e.type === 'level-finish')).toBe(true);
   });
+
+  it('keeps respawn safe point well back from the right-edge gap and freezes for 3s countdown', () => {
+    const stretch = makeStretch({
+      platforms: [{ id: 'p0', x: 0, y: 0, w: 7, h: 1, kind: 'solid', colorIndex: 0 }],
+    });
+    const state = createRunnerState(stretch, 3);
+    // Player runs right near the right edge of platform [0..7]
+    state.x = 6.7;
+    state.y = 1;
+    state.vy = 0;
+    stepRunner(state, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    // Must leave generous runway before x=7 edge!
+    expect(7 - state.lastSafeX).toBeGreaterThanOrEqual(PHYSICS_CONSTANTS.minRespawnRunway - 0.1);
+
+    // Fall into gap → lose 1 heart, respawn on platform with 3s freeze countdown
+    state.y = -8;
+    const evs = stepRunner(state, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    expect(evs.some((e) => e.type === 'respawn')).toBe(true);
+    expect(state.hearts).toBe(2);
+    expect(state.respawnFreezeTimer).toBe(PHYSICS_CONSTANTS.respawnCountdownDuration);
+    expect(state.y).toBe(1);
+    const frozenX = state.x;
+
+    // Player must stay frozen in place for ~2 seconds
+    for (let i = 0; i < 60; i++) {
+      stepRunner(state, stretch, 1 / 30, { jumpHeld: true, jumpJustPressed: true });
+    }
+    expect(state.x).toBe(frozenX);
+    expect(state.respawnFreezeTimer).toBeGreaterThan(0);
+
+    // After full 3 seconds, auto-run resumes
+    for (let i = 0; i < 40; i++) {
+      stepRunner(state, stretch, 1 / 30, { jumpHeld: false, jumpJustPressed: false });
+    }
+    expect(state.respawnFreezeTimer).toBe(0);
+    expect(state.x).toBeGreaterThan(frozenX);
+  });
 });

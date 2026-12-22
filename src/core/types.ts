@@ -262,6 +262,7 @@ export interface RunnerState {
   hearts: number;
   maxHearts: number;
   invulnTimer: number;
+  respawnFreezeTimer: number;
   runStuds: number;
   collectedStudIds: Set<string>;
   lastSafeX: number;

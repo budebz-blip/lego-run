@@ -1,5 +1,11 @@
 export interface RunnerHudHandles {
-  update: (hearts: number, maxHearts: number, studs: number, stageStep: number) => void;
+  update: (
+    hearts: number,
+    maxHearts: number,
+    studs: number,
+    stageStep: number,
+    countdownSec?: number,
+  ) => void;
   hideHint: () => void;
 }
 
@@ -28,6 +34,7 @@ export function renderRunnerHud(
       </div>
     </div>
     ${showTapHint ? `<div class="tap-hint" id="runner-tap-hint" style="font-size:28px;padding:6px 14px;">👆 ⤴</div>` : ''}
+    <div class="respawn-countdown" id="hud-countdown" hidden>3</div>
   `;
 
   container.querySelector('#btn-run-back')?.addEventListener('click', (e) => {
@@ -39,9 +46,11 @@ export function renderRunnerHud(
   const studsEl = container.querySelector('#hud-studs')!;
   const progressDots = [...container.querySelectorAll<HTMLElement>('[data-step]')];
   const hintEl = container.querySelector<HTMLElement>('#runner-tap-hint');
+  const countdownEl = container.querySelector<HTMLElement>('#hud-countdown');
+  let lastShownCount = 0;
 
   return {
-    update(hearts: number, maxHearts: number, studs: number, stageStep: number): void {
+    update(hearts: number, maxHearts: number, studs: number, stageStep: number, countdownSec = 0): void {
       let hHtml = '';
       for (let i = 0; i < maxHearts; i++) {
         hHtml += `<span class="heart-icon${i >= hearts ? ' lost' : ''}">❤️</span>`;
@@ -52,6 +61,22 @@ export function renderRunnerHud(
         dot.classList.toggle('done', idx < stageStep);
         dot.classList.toggle('active', idx === stageStep);
       });
+      if (countdownEl) {
+        const display = countdownSec > 0 ? Math.ceil(countdownSec) : 0;
+        if (display > 0) {
+          countdownEl.hidden = false;
+          if (display !== lastShownCount) {
+            lastShownCount = display;
+            countdownEl.textContent = String(display);
+            countdownEl.classList.remove('pop-tick');
+            void countdownEl.offsetWidth;
+            countdownEl.classList.add('pop-tick');
+          }
+        } else {
+          lastShownCount = 0;
+          countdownEl.hidden = true;
+        }
+      }
     },
     hideHint(): void {
       if (hintEl) hintEl.remove();

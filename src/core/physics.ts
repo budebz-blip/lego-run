@@ -21,6 +21,8 @@ export const PHYSICS_CONSTANTS = {
   slimeHeight: 0.62,
   studRadius: 0.62,
   invulnDuration: 1.4,
+  respawnCountdownDuration: 3.0,
+  minRespawnRunway: 3.8,
   fallLimitY: -5.5,
   maxHearts: 3,
 } as const;
@@ -75,6 +77,7 @@ export function createRunnerState(
     hearts: initialHearts,
     maxHearts: PHYSICS_CONSTANTS.maxHearts,
     invulnTimer: 0,
+    respawnFreezeTimer: 0,
     runStuds: 0,
     collectedStudIds: new Set<string>(),
     lastSafeX: stretch.spawnX,
@@ -105,6 +108,19 @@ export function stepRunner(
 
   const dt = Math.min(rawDt, 0.05);
   state.elapsed += dt;
+
+  // Hold player completely safe and still during the 3-second respawn countdown
+  if (state.respawnFreezeTimer > 0) {
+    state.respawnFreezeTimer = Math.max(0, state.respawnFreezeTimer - dt);
+    state.vx = 0;
+    state.vy = 0;
+    state.grounded = true;
+    state.jumpBufferTimer = 0;
+    if (state.respawnFreezeTimer === 0) {
+      state.invulnTimer = Math.max(state.invulnTimer, 0.9);
+    }
+    return events;
+  }
 
   // Update moving & crumbling platforms
   for (const p of stretch.platforms) {
@@ -199,7 +215,13 @@ export function stepRunner(
           ap.crumbleTimer = 0;
         }
         if (p.kind === 'solid' || p.kind === 'pipe-base') {
-          state.lastSafeX = Math.max(ap.x + 0.9, Math.min(state.x, ap.x + p.w - 1.2));
+          // Always anchor respawn far enough from the platform's right-edge gap!
+          const maxSafeX = Math.max(
+            ap.x + 0.9,
+            ap.x + p.w - Math.min(p.w * 0.72, PHYSICS_CONSTANTS.minRespawnRunway),
+          );
+          const candidateX = Math.max(ap.x + 0.9, Math.min(state.x, maxSafeX));
+          state.lastSafeX = candidateX;
           state.lastSafeY = topY;
         }
       }
@@ -278,10 +300,13 @@ export function stepRunner(
       return events;
     }
     state.x = state.lastSafeX;
-    state.y = state.lastSafeY + 1.4;
-    state.vy = 2.0;
-    state.invulnTimer = PHYSICS_CONSTANTS.invulnDuration;
-    state.grounded = false;
+    state.y = state.lastSafeY;
+    state.vx = 0;
+    state.vy = 0;
+    state.invulnTimer = PHYSICS_CONSTANTS.respawnCountdownDuration + 0.9;
+    state.respawnFreezeTimer = PHYSICS_CONSTANTS.respawnCountdownDuration;
+    state.grounded = true;
+    state.jumpBufferTimer = 0;
     events.push({ type: 'respawn', x: state.x, y: state.y });
   }
 
