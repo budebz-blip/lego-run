@@ -339,7 +339,7 @@ export type RunnerEvent =
   | { type: 'star-smash'; id: string; value: number; x: number; y: number }
   | { type: 'slime-bop'; id: string; value: number; x: number; y: number }
   | { type: 'vault'; id: string; x: number; y: number }
-  | { type: 'hurt'; heartsLeft: number; reason: 'gap' | 'slime' }
+  | { type: 'hurt'; heartsLeft: number; reason: 'gap' | 'slime' | 'lava'; x?: number; y?: number }
   | { type: 'respawn'; x: number; y: number }
   | { type: 'game-over' }
   | { type: 'enter-pipe'; x: number; y: number }

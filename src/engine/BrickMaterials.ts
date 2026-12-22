@@ -1350,10 +1350,10 @@ export function createLayeredPlatform2D(
     color: kind === 'wall' ? '#24354a' : pal.border,
   });
   const backOutline = new THREE.Mesh(
-    new THREE.PlaneGeometry(w + rimThickness, visualHeight + rimThickness),
+    new THREE.PlaneGeometry(w + rimThickness, visualHeight + rimThickness * 0.5),
     edgeMat,
   );
-  backOutline.position.set(0, bodyCenterY, -0.008);
+  backOutline.position.set(0, bodyCenterY - (anchorMode === 'down' ? rimThickness * 0.2 : 0), -0.008);
   backOutline.renderOrder = baseRenderOrder + 1;
   group.add(backOutline);
 
@@ -1388,7 +1388,7 @@ export function createLayeredPlatform2D(
   frontPlane.renderOrder = baseRenderOrder + 2;
   group.add(frontPlane);
 
-  // Overhanging world-themed cap at top edge (skip on overhead cavern ceilings!)
+  // Overhanging world-themed cap aligned cleanly with the walkable physics surface at y = h/2
   if (anchorMode === 'down') {
     const capTex = getLegoTopCapTexture(world, kind).clone();
     capTex.needsUpdate = true;
@@ -1402,10 +1402,279 @@ export function createLayeredPlatform2D(
       color: isUpperTier ? '#dce6f2' : '#ffffff',
     });
     const capPlane = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.1, capH), capMat);
-    capPlane.position.set(0, h / 2 - capH * 0.28, 0.012);
+    capPlane.position.set(0, h / 2 - capH * 0.39, 0.012);
     capPlane.renderOrder = baseRenderOrder + 3;
     group.add(capPlane);
   }
 
   return group;
+}
+
+const pipe2DTexCache = new Map<string, THREE.CanvasTexture>();
+
+function getPipe2DTexture(color: string, golden: boolean): THREE.CanvasTexture {
+  const key = `${color}-${golden ? 'gold' : 'std'}`;
+  const cached = pipe2DTexCache.get(key);
+  if (cached) return cached;
+
+  const w = 256;
+  const h = 320;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.clearRect(0, 0, w, h);
+
+    const base = new THREE.Color(golden ? '#facc15' : color);
+    const light = base.clone().lerp(new THREE.Color('#ffffff'), golden ? 0.58 : 0.48);
+    const mid = base.clone();
+    const dark = base.clone().lerp(new THREE.Color('#0f172a'), 0.44);
+    const outline = base.clone().lerp(new THREE.Color('#0f172a'), 0.72);
+    const css = (c: THREE.Color) => `#${c.getHexString()}`;
+
+    const rimX = 16;
+    const rimW = w - 32;
+    const rimY = 26;
+    const rimH = 66;
+    const shaftX = 36;
+    const shaftW = w - 72;
+    const shaftY = rimY + rimH - 2;
+    const shaftH = h - shaftY;
+
+    // Subtle dark 2D pipe opening oval peeking at the top of the lip
+    ctx.save();
+    ctx.fillStyle = '#0b1324';
+    ctx.beginPath();
+    ctx.ellipse(w / 2, rimY + 4, rimW * 0.41, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = css(outline);
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.restore();
+
+    // Helper for Mario-style 2D cylindrical sheen gradient
+    const makePipeGrad = (x0: number, width: number) => {
+      const g = ctx.createLinearGradient(x0, 0, x0 + width, 0);
+      g.addColorStop(0.0, css(dark));
+      g.addColorStop(0.14, css(mid));
+      g.addColorStop(0.28, css(light));
+      g.addColorStop(0.38, '#ffffff');
+      g.addColorStop(0.46, css(light));
+      g.addColorStop(0.62, css(mid));
+      g.addColorStop(0.84, css(dark));
+      g.addColorStop(1.0, css(outline));
+      return g;
+    };
+
+    // Pipe shaft
+    ctx.fillStyle = makePipeGrad(shaftX, shaftW);
+    ctx.fillRect(shaftX, shaftY, shaftW, shaftH);
+
+    // Subtle LEGO brick-band seam accents on shaft for charm
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.fillRect(shaftX + shaftW * 0.27, shaftY, shaftW * 0.08, shaftH);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
+    ctx.fillRect(shaftX + shaftW * 0.74, shaftY, shaftW * 0.11, shaftH);
+
+    // Soft cast shadow directly beneath the overhanging rim
+    const underShadow = ctx.createLinearGradient(0, shaftY, 0, shaftY + 26);
+    underShadow.addColorStop(0, 'rgba(15, 23, 42, 0.55)');
+    underShadow.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = underShadow;
+    ctx.fillRect(shaftX, shaftY, shaftW, 26);
+
+    // Clean shaft side borders (matches 2D platform rim style)
+    ctx.strokeStyle = css(outline);
+    ctx.lineWidth = 7;
+    ctx.strokeRect(shaftX + 3, shaftY, shaftW - 6, shaftH + 4);
+
+    // Pipe top rim / collar (rounded Mario lip)
+    ctx.save();
+    drawRoundedRect(ctx, rimX, rimY, rimW, rimH, 12);
+    ctx.fillStyle = makePipeGrad(rimX, rimW);
+    ctx.fill();
+
+    // Crisp sunlit top bevel along rim
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+    drawRoundedRect(ctx, rimX + 8, rimY + 6, rimW - 16, 11, 5);
+    ctx.fill();
+
+    // Crisp rim outline
+    drawRoundedRect(ctx, rimX + 3, rimY + 3, rimW - 6, rimH - 6, 10);
+    ctx.strokeStyle = css(outline);
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    ctx.restore();
+
+    // Subtle decorative studs along front lip face
+    const studCenters = [w * 0.25, w * 0.5, w * 0.75];
+    for (const sx of studCenters) {
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.beginPath();
+      ctx.arc(sx, rimY + rimH * 0.56, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(15,23,42,0.28)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  pipe2DTexCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Flat 2D-plane Mario-style pipe matching the 2D-layered platform decor.
+ * Uses alphaTest cutout + depthWrite so the player cleanly disappears behind the pipe when diving in!
+ */
+export function createPipe2D(
+  color: string,
+  height = 2.0,
+  golden = false,
+  baseRenderOrder = 140,
+): THREE.Group {
+  const group = new THREE.Group();
+  const totalH = height + 0.55;
+  const pipeW = 2.38;
+
+  // Dark inner opening backdrop slightly behind the front plane (so diving player sits between them)
+  const holeMat = new THREE.MeshBasicMaterial({
+    color: '#090f1d',
+    transparent: true,
+    opacity: 0.92,
+  });
+  const holePlane = new THREE.Mesh(new THREE.PlaneGeometry(pipeW * 0.74, 0.34), holeMat);
+  holePlane.position.set(0, totalH - 0.22, -0.08);
+  holePlane.renderOrder = baseRenderOrder - 1;
+  group.add(holePlane);
+
+  // Main illustrated 2D front pipe plane
+  const pipeMat = new THREE.MeshBasicMaterial({
+    map: getPipe2DTexture(color, golden),
+    transparent: true,
+    alphaTest: 0.45,
+    depthWrite: true,
+  });
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(pipeW, totalH), pipeMat);
+  front.position.set(0, totalH / 2, 0);
+  front.renderOrder = baseRenderOrder;
+  group.add(front);
+
+  return group;
+}
+
+const lavaTexCache = new Map<string, THREE.CanvasTexture>();
+
+/** Seamless tiling 2D Mario-style molten lava wave strip (back or front translucent layer). */
+export function getLavaWaveTexture(layer: 'back' | 'front'): THREE.CanvasTexture {
+  const cached = lavaTexCache.get(layer);
+  if (cached) return cached;
+
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.clearRect(0, 0, w, h);
+
+    // Smooth periodic wave contour along top edge so wrapS tiles seamlessly
+    const waveY = (x: number) => {
+      const a = (x / w) * Math.PI * 2;
+      return layer === 'front'
+        ? 38 + Math.sin(a * 2) * 14 + Math.cos(a * 3 + 0.9) * 6
+        : 32 + Math.sin(a * 2 + 1.8) * 12 + Math.cos(a * 4) * 5;
+    };
+
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let x = 0; x <= w; x += 4) {
+      ctx.lineTo(x, waveY(x));
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+
+    const grad = ctx.createLinearGradient(0, 18, 0, h);
+    if (layer === 'front') {
+      grad.addColorStop(0.0, '#fef08a');
+      grad.addColorStop(0.14, '#fb923c');
+      grad.addColorStop(0.45, '#ea580c');
+      grad.addColorStop(0.82, '#b91c1c');
+      grad.addColorStop(1.0, '#7f1d1d');
+    } else {
+      grad.addColorStop(0.0, '#fde047');
+      grad.addColorStop(0.18, '#f97316');
+      grad.addColorStop(0.55, '#dc2626');
+      grad.addColorStop(1.0, '#7f1d1d');
+    }
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Glowing molten ribbons inside the lava body
+    ctx.save();
+    ctx.clip();
+    for (let row = 0; row < 4; row++) {
+      const baseY = 76 + row * 44;
+      ctx.strokeStyle = row === 0 ? 'rgba(254, 240, 138, 0.55)' : 'rgba(251, 146, 60, 0.34)';
+      ctx.lineWidth = row === 0 ? 10 : 7;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 8) {
+        const a = (x / w) * Math.PI * 2;
+        const y = baseY + Math.sin(a * 2 + row * 1.4) * 9;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // Bright incandescent crest highlight along the wave top
+    ctx.strokeStyle = layer === 'front' ? '#fffbeb' : '#fef08a';
+    ctx.lineWidth = layer === 'front' ? 9 : 7;
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 4) {
+      const y = waveY(x) + 3;
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  lavaTexCache.set(layer, tex);
+  return tex;
+}
+
+/** Soft upward orange heat-glow strip sitting just above the lava surface. */
+export function getLavaHeatGlowTexture(): THREE.CanvasTexture {
+  const cached = lavaTexCache.get('glow');
+  if (cached) return cached;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const g = ctx.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0.0, 'rgba(251, 146, 60, 0)');
+    g.addColorStop(0.55, 'rgba(251, 146, 60, 0.22)');
+    g.addColorStop(0.88, 'rgba(253, 224, 71, 0.45)');
+    g.addColorStop(1.0, 'rgba(254, 240, 138, 0.58)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  lavaTexCache.set('glow', tex);
+  return tex;
 }

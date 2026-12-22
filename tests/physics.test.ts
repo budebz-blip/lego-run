@@ -294,4 +294,21 @@ describe('physics', () => {
     expect(state.grounded).toBe(true);
     expect(state.airJumpsLeft).toBe(1);
   });
+
+  it('triggers lava hurt with splash coordinates when falling into lava below blocks in World 5', () => {
+    const stretch = makeStretch({
+      world: 5,
+      platforms: [{ id: 'p0', x: 0, y: 0, w: 6, h: 1, kind: 'solid', colorIndex: 0 }],
+    });
+    const state = createRunnerState(stretch, 3);
+    state.x = 8.2;
+    state.y = PHYSICS_CONSTANTS.lavaSurfaceY - 0.5;
+    state.vy = -4;
+    const evs = stepRunner(state, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    const hurt = evs.find((e) => e.type === 'hurt');
+    expect(hurt).toBeDefined();
+    expect(hurt?.type === 'hurt' && hurt.reason).toBe('lava');
+    expect(hurt?.type === 'hurt' && hurt.y).toBe(PHYSICS_CONSTANTS.lavaSurfaceY);
+    expect(state.hearts).toBe(2);
+  });
 });

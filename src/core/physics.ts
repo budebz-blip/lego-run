@@ -43,6 +43,7 @@ export const PHYSICS_CONSTANTS = {
   respawnCountdownDuration: 3.0,
   minRespawnRunway: 3.8,
   fallLimitY: -5.5,
+  lavaSurfaceY: -1.35,
   maxHearts: 3,
 } as const;
 
@@ -551,10 +552,20 @@ export function stepRunner(
     }
   }
 
-  // Gap fall check
-  if (state.y < PHYSICS_CONSTANTS.fallLimitY) {
+  // Gap fall / World 5 lava hazard check
+  const hasLava = stretch.world === 5;
+  const fallThreshold = hasLava ? PHYSICS_CONSTANTS.lavaSurfaceY - 0.35 : PHYSICS_CONSTANTS.fallLimitY;
+  if (state.y < fallThreshold) {
+    const splashX = state.x;
+    const splashY = hasLava ? PHYSICS_CONSTANTS.lavaSurfaceY : state.y;
     state.hearts = Math.max(0, state.hearts - 1);
-    events.push({ type: 'hurt', heartsLeft: state.hearts, reason: 'gap' });
+    events.push({
+      type: 'hurt',
+      heartsLeft: state.hearts,
+      reason: hasLava ? 'lava' : 'gap',
+      x: splashX,
+      y: splashY,
+    });
     if (state.hearts <= 0) {
       state.gameOver = true;
       events.push({ type: 'game-over' });

@@ -23,21 +23,25 @@ function seededRng(seed: number): () => number {
   };
 }
 
-function addStudArc(
+/** Crisp, perfectly symmetric coin arc centered directly over a jump gap. */
+function addGapArc(
   studs: RunnerStud[],
   prefix: string,
-  startX: number,
-  endX: number,
+  leftX: number,
+  rightX: number,
   baseY: number,
-  peakHeight: number,
-  count: number,
+  peakHeight = 1.25,
+  count = 3,
 ): void {
+  const midX = (leftX + rightX) * 0.5;
+  const span = Math.max(1.9, Math.min(3.4, (rightX - leftX) * 0.92));
+  const startX = midX - span * 0.5;
   for (let i = 0; i < count; i++) {
     const t = count === 1 ? 0.5 : i / (count - 1);
-    const x = startX + (endX - startX) * t;
+    const x = startX + span * t;
     const arc = Math.sin(t * Math.PI) * peakHeight;
     studs.push({
-      id: `${prefix}-s-${i}`,
+      id: `${prefix}-a-${i}`,
       x,
       y: baseY + arc,
       value: 1,
@@ -45,36 +49,56 @@ function addStudArc(
   }
 }
 
-function addBlueCoin(studs: RunnerStud[], id: string, x: number, y: number): void {
-  studs.push({ id, x, y, value: 10, kind: 'blue' });
-}
-
-function addStudGrid(
+/** Crisp, dead-level horizontal coin row centered cleanly above a platform. */
+function addCoinRow(
   studs: RunnerStud[],
   prefix: string,
-  startX: number,
-  startY: number,
-  cols: number,
-  rows: number,
-  spacingX = 1.0,
-  spacingY = 0.95,
-  blueCenter = false,
+  centerX: number,
+  y: number,
+  count = 3,
+  spacing = 1.08,
+  blueMiddle = false,
 ): void {
-  let n = 0;
-  const centerR = Math.floor(rows / 2);
-  const centerC = Math.floor(cols / 2);
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const isBlue = blueCenter && r === centerR && c === centerC;
-      studs.push({
-        id: `${prefix}-g-${n++}`,
-        x: startX + c * spacingX,
-        y: startY + r * spacingY,
-        value: isBlue ? 10 : 1,
-        kind: isBlue ? 'blue' : 'gold',
-      });
-    }
+  const startX = centerX - ((count - 1) * spacing) * 0.5;
+  const midIdx = Math.floor(count / 2);
+  for (let i = 0; i < count; i++) {
+    const isBlue = blueMiddle && i === midIdx;
+    studs.push({
+      id: `${prefix}-r-${i}`,
+      x: startX + i * spacing,
+      y,
+      value: isBlue ? 10 : 1,
+      kind: isBlue ? 'blue' : 'gold',
+    });
   }
+}
+
+/** Tidy 3-coin symmetrical arch/crown centered above a reward ledge (optional blue center). */
+function addCoinCrown(
+  studs: RunnerStud[],
+  prefix: string,
+  centerX: number,
+  baseY: number,
+  blueCenter = true,
+): void {
+  const pts: [number, number, boolean][] = [
+    [-1.08, 0, false],
+    [0, 0.62, blueCenter],
+    [1.08, 0, false],
+  ];
+  pts.forEach(([ox, oy, isBlue], i) => {
+    studs.push({
+      id: `${prefix}-c-${i}`,
+      x: centerX + ox,
+      y: baseY + oy,
+      value: isBlue ? 10 : 1,
+      kind: isBlue ? 'blue' : 'gold',
+    });
+  });
+}
+
+function addBlueCoin(studs: RunnerStud[], id: string, x: number, y: number): void {
+  studs.push({ id, x, y, value: 10, kind: 'blue' });
 }
 
 /**
@@ -84,19 +108,19 @@ function addStudGrid(
 function sanitizeStuds(studs: RunnerStud[], platforms: StretchPlatform[]): RunnerStud[] {
   const ordered = [...studs].sort((a, b) => (b.kind === 'blue' ? 1 : 0) - (a.kind === 'blue' ? 1 : 0));
   const kept: RunnerStud[] = [];
-  const minDistSq = 0.72 * 0.72;
+  const minDistSq = 0.88 * 0.88;
 
   for (const s of ordered) {
-    // Reject if embedded inside a wall, ceiling, or solid platform body
+    // Reject if embedded inside or brushing against a wall, ceiling, or solid platform body
     let blocked = false;
     for (const p of platforms) {
       if (p.kind === 'moving-x' || p.kind === 'moving-y') continue;
-      const pad = p.kind === 'wall' ? 0.28 : 0.12;
+      const pad = p.kind === 'wall' ? 0.3 : 0.16;
       if (
-        s.x > p.x + pad &&
-        s.x < p.x + p.w - pad &&
-        s.y > p.y + pad &&
-        s.y < p.y + p.h - pad
+        s.x > p.x - pad &&
+        s.x < p.x + p.w + pad &&
+        s.y > p.y - pad &&
+        s.y < p.y + p.h + pad
       ) {
         blocked = true;
         break;
@@ -204,20 +228,18 @@ function addCaveShaft(
     h: rightWallH + 2.6,
   });
 
-  // Zig-zag coin trail inside the shaft guiding wall-kicks up to the top
-  const innerLeft = leftWallX + wallThickness + 0.55;
-  const innerRight = rightWallX - 0.55;
+  // Crisp alternating wall-kick coin guide inside the shaft
+  const innerLeft = leftWallX + wallThickness + 0.65;
+  const innerRight = rightWallX - 0.65;
   studs.push(
-    { id: `${idPrefix}-cs-0`, x: floorX + 1.6, y: floorTop + 1.1, value: 1 },
-    { id: `${idPrefix}-cs-1`, x: innerRight, y: floorTop + 1.4, value: 1 },
-    { id: `${idPrefix}-cs-2`, x: innerLeft, y: floorTop + 3.2, value: 1 },
-    { id: `${idPrefix}-cs-3`, x: innerRight, y: floorTop + 5.1, value: 1 },
-    { id: `${idPrefix}-cs-4`, x: innerLeft, y: floorTop + 7.1, value: 1 },
-    { id: `${idPrefix}-cs-5`, x: (innerLeft + innerRight) * 0.5, y: floorTop + 8.6, value: 1 },
+    { id: `${idPrefix}-cs-1`, x: innerRight, y: floorTop + 1.6, value: 1 },
+    { id: `${idPrefix}-cs-2`, x: innerLeft, y: floorTop + 3.5, value: 1 },
+    { id: `${idPrefix}-cs-3`, x: innerRight, y: floorTop + 5.4, value: 1 },
+    { id: `${idPrefix}-cs-4`, x: innerLeft, y: floorTop + 7.2, value: 1 },
   );
 
-  // Organized 4×3 reward coin patch on the upper exit terrace (with rare glowing blue coin!)
-  addStudGrid(studs, `${idPrefix}-cave-reward`, terraceX + 1.5, terraceY + 1.8, 4, 3, 1.05, 0.95, true);
+  // Clean 3-coin crown with centered rare blue coin on the upper exit terrace
+  addCoinCrown(studs, `${idPrefix}-cave-reward`, terraceX + terraceW * 0.5, terraceY + 1.95, true);
 
   return {
     exitX: terraceX + terraceW,
@@ -285,18 +307,17 @@ const WORLD_PLAYLISTS: Record<WorldId, SetPieceType[][]> = {
   ],
 };
 
+/** Crisp 5-coin symmetric diamond with glowing blue center coin. */
 function addCoinDiamond(studs: RunnerStud[], prefix: string, cx: number, cy: number, blueCenter = true): void {
   const offsets: [number, number][] = [
-    [0, 1.8],
-    [-0.95, 0.9],
-    [0, 0.9],
-    [0.95, 0.9],
-    [-0.95, 0],
-    [0.95, 0],
-    [0, -0.9],
+    [0, 0.96],
+    [-1.02, 0],
+    [0, 0],
+    [1.02, 0],
+    [0, -0.96],
   ];
   offsets.forEach(([ox, oy], i) => {
-    const isCenter = blueCenter && ox === 0 && oy === 0.9;
+    const isCenter = blueCenter && ox === 0 && oy === 0;
     studs.push({
       id: `${prefix}-d-${i}`,
       x: cx + ox,
@@ -324,7 +345,7 @@ function addSetPiece(
   if (piece === 'cave-chimney') {
     const gapBefore = 2.2;
     const shaftStart = startX + gapBefore;
-    addStudArc(studs, `${idPrefix}-in`, startX + 0.2, shaftStart + 0.4, startY + 1.9, 1.2, 3);
+    addGapArc(studs, `${idPrefix}-in`, startX, shaftStart, startY + 1.95, 1.15, 3);
     const { exitX, exitY } = addCaveShaft(idPrefix, shaftStart, startY, platforms, studs, caveZones);
     return { exitX, exitY: clampY(exitY - 4.2) };
   }
@@ -345,10 +366,9 @@ function addSetPiece(
       colorIndex: 3,
       tier: 'main',
     });
-    addStudArc(studs, `${idPrefix}-csp-in`, startX + 0.2, baseX + 0.6, baseY + 1.9, 1.3, 3);
 
-    // Lower tunnel neat 2×2 patch + vaultable small slime
-    addStudGrid(studs, `${idPrefix}-csp-lt`, baseX + 2.8, baseY + 1.8, 2, 2, 1.0, 0.95);
+    // Lower tunnel tidy 3-coin horizontal run + vaultable small slime
+    addCoinRow(studs, `${idPrefix}-csp-lt`, baseX + 3.6, baseY + 1.95, 3);
     slimes.push({
       id: `${idPrefix}-csp-sl`,
       x: baseX + 8.6,
@@ -400,8 +420,8 @@ function addSetPiece(
       bobSpeed: 2.8,
       bobPhase: rng() * Math.PI * 2,
     });
-    // Neat 3×2 coin patch with glowing blue center on the high gallery!
-    addStudGrid(studs, `${idPrefix}-csp-ug`, galX + 2.2, galY + 1.8, 3, 2, 1.05, 0.95, true);
+    // Clean centered 3-coin crown with glowing blue center on the high gallery!
+    addCoinCrown(studs, `${idPrefix}-csp-ug`, galX + galW * 0.5, galY + 1.85, true);
 
     // Sculpted overhead cavern roof hanging above the upper passage
     platforms.push({
@@ -441,10 +461,8 @@ function addSetPiece(
         colorIndex: 3,
         tier: 'main',
       });
-      if (i === 0) {
-        addStudGrid(studs, `${idPrefix}-cvp-g${i}`, px + 1.0, nextY + 1.8, 2, 2, 1.0, 0.95);
-      } else {
-        addStudArc(studs, `${idPrefix}-cvp-g${i}`, x + 0.3, px + 0.6, Math.max(y, nextY) + 1.9, 1.3, 3);
+      if (i === 1) {
+        addGapArc(studs, `${idPrefix}-cvp-g${i}`, x, px, Math.max(y, nextY) + 1.95, 1.2, 3);
       }
       x = px + pd.w;
       y = nextY;
@@ -479,7 +497,7 @@ function addSetPiece(
       colorIndex: 2,
       tier: 'upper',
     });
-    addCoinDiamond(studs, `${idPrefix}-cvp-dia`, highX + highW * 0.5, highY + 2.25, true);
+    addCoinDiamond(studs, `${idPrefix}-cvp-dia`, highX + highW * 0.5, highY + 2.55, true);
 
     // Overhead vaulted cave roof
     platforms.push({
@@ -515,10 +533,12 @@ function addSetPiece(
         colorIndex: i % 4,
         tier: 'main',
       });
-      addStudArc(studs, `${idPrefix}-ssg-${i}`, x + 0.2, px + 0.5, Math.max(y, nextY) + 1.85, 1.4, 3);
+      if (i === 0 || i === 2) {
+        addGapArc(studs, `${idPrefix}-ssg-${i}`, x, px, Math.max(y, nextY) + 1.95, 1.2, 3);
+      }
       if (i === 1) {
-        // Optional floating coin diamond above the highest stone!
-        addCoinDiamond(studs, `${idPrefix}-ssd`, px + w * 0.5, nextY + 3.2);
+        // Tidy centered 3-coin crown with glowing blue peak above the highest stone!
+        addCoinCrown(studs, `${idPrefix}-ssd`, px + w * 0.5, nextY + 2.2, true);
       }
       x = px + w;
       y = nextY;
@@ -541,7 +561,6 @@ function addSetPiece(
       colorIndex: 0,
       tier: 'main',
     });
-    addStudArc(studs, `${idPrefix}-td-in`, startX + 0.2, baseX + 0.6, baseY + 1.9, 1.4, 3);
 
     // Two staggered recessed upper-tier decks above the lower avenue!
     const u1X = baseX + 1.4;
@@ -557,8 +576,7 @@ function addSetPiece(
       colorIndex: 2,
       tier: 'upper',
     });
-    addStudArc(studs, `${idPrefix}-td-ua1`, baseX + 0.3, u1X + 0.8, baseY + 2.0, 1.9, 3);
-    addStudArc(studs, `${idPrefix}-td-ut1`, u1X + 0.7, u1X + u1W - 0.7, u1Y + 1.75, 0.35, 3);
+    addCoinRow(studs, `${idPrefix}-td-ut1`, u1X + u1W * 0.5, u1Y + 1.85, 3);
 
     const u2X = baseX + 8.0;
     const u2Y = baseY + 3.35;
@@ -573,8 +591,7 @@ function addSetPiece(
       colorIndex: 3,
       tier: 'upper',
     });
-    addStudArc(studs, `${idPrefix}-td-ua2`, u1X + u1W - 0.3, u2X + 0.5, u1Y + 1.8, 1.4, 3);
-    addStudGrid(studs, `${idPrefix}-td-ug2`, u2X + 1.2, u2Y + 1.75, 3, 2, 1.05, 0.95, true);
+    addCoinCrown(studs, `${idPrefix}-td-ug2`, u2X + u2W * 0.5, u2Y + 1.85, true);
 
     // Front: small vaultable slime (run right through to front-flip somersault!)
     slimes.push({
@@ -631,7 +648,6 @@ function addSetPiece(
       colorIndex: 3,
       tier: 'main',
     });
-    addStudArc(studs, `${idPrefix}-bg-in`, startX + 0.2, spr1X + 0.6, spr1Y + 1.9, 1.3, 3);
 
     // Safe lower lane underneath in case the player drops short
     const lowX = spr1X + 5.6;
@@ -646,7 +662,7 @@ function addSetPiece(
       colorIndex: 1,
       tier: 'main',
     });
-    addStudGrid(studs, `${idPrefix}-bg-lt`, lowX + 2.8, spr1Y + 1.65, 3, 2, 1.0, 0.9);
+    addCoinRow(studs, `${idPrefix}-bg-lt`, lowX + 3.0, spr1Y + 1.75, 3);
     // Cute flying bot hovering low on the ground lane (fun stomp bounce!)
     slimes.push({
       id: `${idPrefix}-bg-fly`,
@@ -676,8 +692,8 @@ function addSetPiece(
       colorIndex: 2,
       tier: 'upper',
     });
-    addStudArc(studs, `${idPrefix}-bg-arc`, spr1X + 1.6, skyX + 1.4, spr1Y + 3.0, 2.0, 4);
-    addCoinDiamond(studs, `${idPrefix}-bg-dia`, skyX + skyW * 0.52, skyY + 2.3, true);
+    addGapArc(studs, `${idPrefix}-bg-arc`, spr1X + 1.8, skyX + 1.2, spr1Y + 3.1, 1.7, 3);
+    addCoinDiamond(studs, `${idPrefix}-bg-dia`, skyX + skyW * 0.55, skyY + 2.6, true);
 
     return { exitX: lowX + lowW, exitY: spr1Y - 0.2 };
   }
@@ -697,7 +713,6 @@ function addSetPiece(
       colorIndex: 1,
       tier: 'main',
     });
-    addStudArc(studs, `${idPrefix}-pr-in`, startX + 0.2, baseX + 0.6, baseY + 1.9, 1.3, 3);
 
     // Mid terrace (recessed behind!)
     const midW = 8.2;
@@ -729,9 +744,8 @@ function addSetPiece(
       tier: 'upper',
     });
 
-    addStudArc(studs, `${idPrefix}-pr-a1`, baseX + 0.8, midX + 1.0, baseY + 1.9, 1.5, 3);
-    addStudArc(studs, `${idPrefix}-pr-a2`, midX + 0.8, topX + 0.8, midY + 1.7, 1.4, 3);
-    addStudGrid(studs, `${idPrefix}-pr-top`, topX + 1.0, topY + 1.75, 3, 2, 1.05, 0.95, true);
+    addCoinRow(studs, `${idPrefix}-pr-mid`, midX + midW * 0.5, midY + 1.85, 3);
+    addCoinCrown(studs, `${idPrefix}-pr-top`, topX + topW * 0.5, topY + 1.85, true);
 
     slimes.push({
       id: `${idPrefix}-pr-sl`,
@@ -762,7 +776,6 @@ function addSetPiece(
       tier: 'main',
       crumbleDelay: 0.52,
     });
-    addStudArc(studs, `${idPrefix}-cb-a0`, x + 0.2, firstX + 0.5, y + 1.9, 1.4, 3);
 
     const secondX = firstX + w + 2.2;
     platforms.push({
@@ -776,7 +789,7 @@ function addSetPiece(
       tier: 'main',
       crumbleDelay: 0.52,
     });
-    addStudArc(studs, `${idPrefix}-cb-a1`, firstX + w - 0.3, secondX + 0.5, y + 1.9, 1.4, 3);
+    addGapArc(studs, `${idPrefix}-cb-a1`, firstX + w, secondX, y + 1.95, 1.2, 3);
 
     // Optional solid upper bypass skyway above the crumbling viaduct!
     const bypassX = firstX + 1.8;
@@ -792,7 +805,7 @@ function addSetPiece(
       colorIndex: 0,
       tier: 'upper',
     });
-    addStudArc(studs, `${idPrefix}-cb-ut`, bypassX + 1.0, bypassX + bypassW - 1.0, bypassY + 1.8, 0.5, 5);
+    addCoinRow(studs, `${idPrefix}-cb-ut`, bypassX + bypassW * 0.5, bypassY + 1.85, 4);
 
     x = secondX + w;
     return { exitX: x, exitY: y };
@@ -816,7 +829,6 @@ function addSetPiece(
       moveSpeed: 1.45,
       movePhase: rng() * Math.PI * 2,
     });
-    addStudArc(studs, `${idPrefix}-mx-a0`, startX + 0.2, liftX + 0.6, liftY + 2.0, 1.4, 3);
 
     const shutX = liftX + liftW + 2.4;
     const shutY = clampY(liftY + 0.8);
@@ -834,20 +846,22 @@ function addSetPiece(
       moveSpeed: 1.35,
       movePhase: rng() * Math.PI * 2,
     });
-    addStudArc(studs, `${idPrefix}-mx-a1`, liftX + liftW - 0.2, shutX + 0.6, shutY + 2.1, 1.5, 3);
+    addGapArc(studs, `${idPrefix}-mx-a1`, liftX + liftW, shutX, shutY + 2.1, 1.25, 3);
 
     // Bonus upper cloud ledge floating overhead
+    const upX = liftX + 2.4;
+    const upW = 5.4;
     platforms.push({
       id: `${idPrefix}-mx-up`,
-      x: liftX + 2.4,
+      x: upX,
       y: shutY + 2.9,
-      w: 5.4,
+      w: upW,
       h: 0.9,
       kind: 'solid',
       colorIndex: 3,
       tier: 'upper',
     });
-    addStudGrid(studs, `${idPrefix}-mx-ug`, liftX + 3.6, shutY + 4.5, 3, 2, 1.0, 0.9);
+    addCoinCrown(studs, `${idPrefix}-mx-ug`, upX + upW * 0.5, shutY + 4.75, true);
 
     return { exitX: shutX + shutW, exitY: shutY };
   }
@@ -874,7 +888,6 @@ function addSetPiece(
       colorIndex: (i + world) % 4,
       tier: 'main',
     });
-    addStudArc(studs, `${idPrefix}-wrg-${i}`, x + 0.2, px + 0.6, Math.max(y, nextY) + 1.9, 1.5, 3);
     if (hDef.upper) {
       const uw = 4.8;
       const ux = px + (hDef.w - uw) * 0.5;
@@ -889,9 +902,11 @@ function addSetPiece(
         colorIndex: (i + 2) % 4,
         tier: 'upper',
       });
-      addStudArc(studs, `${idPrefix}-wrut-${i}`, ux + 0.7, ux + uw - 0.7, uy + 1.8, 0.5, 4);
+      addCoinCrown(studs, `${idPrefix}-wrut-${i}`, ux + uw * 0.5, uy + 1.85, true);
+    } else if (i === 0) {
+      addCoinRow(studs, `${idPrefix}-wrt-${i}`, px + hDef.w * 0.5, nextY + 1.95, 3);
     } else {
-      addStudArc(studs, `${idPrefix}-wrt-${i}`, px + 1.0, px + hDef.w - 1.0, nextY + 1.9, 0.45, 3);
+      addGapArc(studs, `${idPrefix}-wrg-${i}`, x, px, Math.max(y, nextY) + 1.95, 1.25, 3);
     }
     x = px + hDef.w;
     y = nextY;
@@ -940,7 +955,7 @@ function buildStretch(
       tier: 'ceiling',
     });
   }
-  addStudArc(studs, 'start', cursorX + 5.2, cursorX + 8.8, cursorY + 2.1, 0.5, 3);
+  addCoinRow(studs, 'start', cursorX + 6.8, cursorY + 1.95, 3);
   cursorX += startLen;
 
   // Pick this stretch's curated 3-set-piece playlist
@@ -974,7 +989,7 @@ function buildStretch(
     cursorY = res.exitY;
   });
 
-  // Final terrace with Mario-style brick entry pipe (stretches 0, 1) or checkered flag (stretch 2)
+  // Final terrace with Mario-style 2D entry pipe (stretches 0, 1) or checkered flag (stretch 2)
   const finalGap = 2.6;
   const endPlatX = cursorX + finalGap;
   const endPlatY = Math.max(0, Math.min(1.8, cursorY));
@@ -1001,12 +1016,11 @@ function buildStretch(
       tier: 'ceiling',
     });
   }
-  addStudArc(studs, 'end', cursorX + 0.3, endPlatX + 0.6, Math.max(cursorY, endPlatY) + 1.9, 1.3, 3);
-  // Reward a crisp 2×2 coin patch leading into the finish!
-  addStudGrid(studs, 'end-patch', endPlatX + 1.6, endPlatY + 1.85, 2, 2, 1.0, 0.95);
+  // Clean 3-coin lead-in row centered neatly before the finish pipe/flag
+  addCoinRow(studs, 'end-lead', endPlatX + 2.5, endPlatY + 1.95, 3);
   // Guarantee every stretch has at least one rare glowing blue coin (worth 10)
   if (!studs.some((s) => s.kind === 'blue')) {
-    addBlueCoin(studs, `w${world}l${levelNumber}s${stretchIndex}-bonus-blue`, endPlatX + 2.1, endPlatY + 4.0);
+    addBlueCoin(studs, `w${world}l${levelNumber}s${stretchIndex}-bonus-blue`, endPlatX + 2.5, endPlatY + 3.4);
   }
 
   // Place 2 random power-ups above solid platforms spaced across the stretch

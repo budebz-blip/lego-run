@@ -511,17 +511,10 @@ function loop(ts: number): void {
           if (ev.kind === 'blue') {
             scenes.runnerScene.blueCoinEffect(ev.x, ev.y);
           } else {
-            scenes.runnerScene.burst(ev.x, ev.y, '#facc15', 7);
+            scenes.runnerScene.coinEffect(ev.x, ev.y);
           }
         } else if (ev.type === 'powerup') {
-          const color =
-            ev.kind === 'invincibility'
-              ? '#fde047'
-              : ev.kind === 'lasers'
-                ? '#f87171'
-                : '#38bdf8';
-          scenes.runnerScene.burst(ev.x, ev.y, color, 14);
-          scenes.runnerScene.shake(0.18, 0.14);
+          scenes.runnerScene.powerUpEffect(ev.x, ev.y, ev.kind);
         } else if (ev.type === 'laser-hit' || ev.type === 'star-smash') {
           levelEarnedStuds += ev.value;
           saveState({ ...save, studs: save.studs + ev.value });
@@ -535,25 +528,34 @@ function loop(ts: number): void {
           saveState({ ...save, studs: save.studs + ev.value });
           scenes.runnerScene.stompEffect(ev.x, ev.y, '#a855f7');
         } else if (ev.type === 'vault') {
-          scenes.runnerScene.burst(ev.x, ev.y, '#f8fafc', 6);
+          scenes.runnerScene.puffBurst(ev.x, ev.y, '#f8fafc', 4, 1.5, 0.5);
+          scenes.runnerScene.sparkleBurst(ev.x, ev.y + 0.3, '#fef08a', 4, 0.75, 0.4);
         } else if (ev.type === 'double-jump') {
           scenes.runnerScene.doubleJumpEffect(ev.x, ev.y);
         } else if (ev.type === 'spring') {
           scenes.runnerScene.springEffect(runnerState.x, runnerState.y);
         } else if (ev.type === 'wall-jump') {
-          scenes.runnerScene.burst(ev.x, ev.y, '#e2e8f0', 7);
-          scenes.runnerScene.shake(0.14, 0.14);
+          scenes.runnerScene.puffBurst(ev.x, ev.y, '#e2e8f0', 5, 1.6, 0.52);
+          scenes.runnerScene.sparkleBurst(ev.x, ev.y, '#bae6fd', 4, 0.7, 0.38);
+          scenes.runnerScene.shake(0.12, 0.12);
         } else if (ev.type === 'hurt') {
           heartsRemaining = ev.heartsLeft;
-          scenes.runnerScene.burst(runnerState.x, runnerState.y + 0.8, '#ef4444', 12);
-          scenes.runnerScene.shake(0.35, 0.25);
+          if (ev.reason === 'lava') {
+            scenes.runnerScene.lavaSplashEffect(ev.x ?? runnerState.x, ev.y ?? -1.35);
+          } else {
+            scenes.runnerScene.puffBurst(runnerState.x, runnerState.y + 0.6, '#fecaca', 5, 2.0, 0.7);
+            scenes.runnerScene.burst(runnerState.x, runnerState.y + 0.8, '#ef4444', 10);
+            scenes.runnerScene.shake(0.32, 0.24);
+          }
         } else if (ev.type === 'game-over') {
           showGameOver();
         } else if (ev.type === 'enter-pipe') {
           enterPuzzleRoom(stretchIdx, false);
         } else if (ev.type === 'level-finish') {
           // Run 3 ends at the checkered flag, then warps into the final Puzzle Room 3!
-          scenes.runnerScene.burst(ev.x, ev.y + 2, '#facc15', 22);
+          scenes.runnerScene.sparkleBurst(ev.x, ev.y + 2.2, '#fde047', 14, 1.4, 0.7);
+          scenes.runnerScene.sparkleBurst(ev.x, ev.y + 2.0, '#38bdf8', 8, 1.2, 0.55);
+          scenes.runnerScene.burst(ev.x, ev.y + 2.0, '#facc15', 10);
           enterPuzzleRoom(2, true);
         }
       }

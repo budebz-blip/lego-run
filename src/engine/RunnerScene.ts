@@ -1,31 +1,48 @@
 import * as THREE from 'three';
 import { WORLD_THEMES } from '../core/curriculum';
-import type { MinifigLoadout, RunnerState, RunnerStretch } from '../core/types';
+import { PHYSICS_CONSTANTS } from '../core/physics';
+import type { MinifigLoadout, PowerUpKind, RunnerState, RunnerStretch } from '../core/types';
 import {
   createBlueCoin,
-  createBrickPipe,
   createCheckeredFlag,
   createEngravedCoin,
   createLayeredPlatform2D,
+  createPipe2D,
   createSkyTexture,
   getCaveBackdropTexture,
+  getLavaHeatGlowTexture,
+  getLavaWaveTexture,
   getPlasticMaterial,
   getPlusFiveTexture,
   getPlusTenTexture,
 } from './BrickMaterials';
 import { createMinifig, type MinifigController } from './MinifigBuilder';
 
+type ParticleKind = 'shard' | 'sparkle' | 'puff';
+
 interface Particle {
-  mesh: THREE.Mesh;
+  obj: THREE.Object3D;
+  kind: ParticleKind;
   vx: number;
   vy: number;
   vz: number;
+  gravity: number;
+  baseScale: number;
+  spin: number;
   life: number;
   maxLife: number;
 }
 
 interface Shockwave {
   mesh: THREE.Mesh;
+  maxScale: number;
+  life: number;
+  maxLife: number;
+}
+
+interface FlashSprite {
+  sprite: THREE.Sprite;
+  baseScale: number;
   life: number;
   maxLife: number;
 }
@@ -36,10 +53,187 @@ interface FloatingBadge {
   maxLife: number;
 }
 
+const fxTexCache = new Map<string, THREE.CanvasTexture>();
+
+function getGlowOrbTexture(): THREE.CanvasTexture {
+  const cached = fxTexCache.get('glow');
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+    g.addColorStop(0.0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.28, 'rgba(255,255,255,0.85)');
+    g.addColorStop(0.62, 'rgba(255,255,255,0.28)');
+    g.addColorStop(1.0, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  fxTexCache.set('glow', tex);
+  return tex;
+}
+
+function getSparkleStarTexture(): THREE.CanvasTexture {
+  const cached = fxTexCache.get('star');
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 54);
+    g.addColorStop(0.0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.45, 'rgba(255,255,255,0.45)');
+    g.addColorStop(1.0, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+
+    // Crisp 4-point twinkling star rays
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(64, 6);
+    ctx.quadraticCurveTo(68, 54, 122, 64);
+    ctx.quadraticCurveTo(68, 74, 64, 122);
+    ctx.quadraticCurveTo(60, 74, 6, 64);
+    ctx.quadraticCurveTo(60, 54, 64, 6);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  fxTexCache.set('star', tex);
+  return tex;
+}
+
+function getPuffTexture(): THREE.CanvasTexture {
+  const cached = fxTexCache.get('puff');
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const blobs: [number, number, number][] = [
+      [64, 66, 36],
+      [44, 68, 26],
+      [84, 68, 26],
+      [56, 48, 24],
+      [74, 50, 22],
+    ];
+    for (const [bx, by, br] of blobs) {
+      const g = ctx.createRadialGradient(bx, by, 4, bx, by, br);
+      g.addColorStop(0, 'rgba(255,255,255,0.85)');
+      g.addColorStop(0.7, 'rgba(255,255,255,0.45)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  fxTexCache.set('puff', tex);
+  return tex;
+}
+
+function getRingGlowTexture(): THREE.CanvasTexture {
+  const cached = fxTexCache.get('ring');
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(64, 64, 28, 64, 64, 62);
+    g.addColorStop(0.0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.55, 'rgba(255,255,255,0)');
+    g.addColorStop(0.76, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.86, 'rgba(255,255,255,0.55)');
+    g.addColorStop(1.0, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  fxTexCache.set('ring', tex);
+  return tex;
+}
+
+function getContactShadowTexture(): THREE.CanvasTexture {
+  const cached = fxTexCache.get('shadow');
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(64, 32, 6, 64, 32, 56);
+    g.addColorStop(0.0, 'rgba(15, 23, 42, 0.52)');
+    g.addColorStop(0.6, 'rgba(15, 23, 42, 0.24)');
+    g.addColorStop(1.0, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 64);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  fxTexCache.set('shadow', tex);
+  return tex;
+}
+
+function getPipeArrowTexture(): THREE.CanvasTexture {
+  const cached = fxTexCache.get('pipe-arrow');
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 128, 128);
+    // Soft golden outer halo
+    const g = ctx.createRadialGradient(64, 68, 8, 64, 68, 58);
+    g.addColorStop(0, 'rgba(254, 240, 138, 0.72)');
+    g.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+
+    // Crisp 2D downward arrow matching Mario 2D pipe decor
+    ctx.beginPath();
+    ctx.moveTo(46, 20);
+    ctx.lineTo(82, 20);
+    ctx.lineTo(82, 62);
+    ctx.lineTo(106, 62);
+    ctx.lineTo(64, 112);
+    ctx.lineTo(22, 62);
+    ctx.lineTo(46, 62);
+    ctx.closePath();
+
+    const ag = ctx.createLinearGradient(0, 20, 0, 112);
+    ag.addColorStop(0, '#fef08a');
+    ag.addColorStop(0.55, '#facc15');
+    ag.addColorStop(1, '#f59e0b');
+    ctx.fillStyle = ag;
+    ctx.fill();
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 6;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  fxTexCache.set('pipe-arrow', tex);
+  return tex;
+}
+
 export class RunnerScene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(42, 16 / 9, 1.0, 140);
   private readonly minifig: MinifigController;
+  private readonly contactShadow: THREE.Mesh;
   private readonly worldGroup = new THREE.Group();
   private readonly fxGroup = new THREE.Group();
   private readonly bgTextureLoader = new THREE.TextureLoader();
@@ -51,14 +245,28 @@ export class RunnerScene {
   private readonly platformZ = new Map<string, number>();
   private readonly studMeshes = new Map<string, THREE.Object3D>();
   private readonly powerUpMeshes = new Map<string, THREE.Group>();
-  private readonly laserMeshes = new Map<number, THREE.Mesh>();
+  private readonly laserMeshes = new Map<number, THREE.Group>();
   private readonly slimeMeshes = new Map<string, THREE.Group>();
   private readonly particles: Particle[] = [];
   private readonly shockwaves: Shockwave[] = [];
+  private readonly flashes: FlashSprite[] = [];
   private readonly badges: FloatingBadge[] = [];
   private readonly auraMesh: THREE.Mesh;
   private readonly laserGeo = new THREE.CapsuleGeometry(0.11, 0.56, 4, 8);
-  private readonly laserMat = new THREE.MeshBasicMaterial({ color: '#ff3b30' });
+  private readonly laserMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+  private readonly laserOuterMat = new THREE.MeshBasicMaterial({
+    color: '#ff3b30',
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  private lavaBackTex: THREE.Texture | null = null;
+  private lavaFrontTex: THREE.Texture | null = null;
+  private lavaBackMesh: THREE.Mesh | null = null;
+  private lavaFrontMesh: THREE.Mesh | null = null;
+  private lavaEmberTimer = 0;
+  private footLiftY = 0.12;
   private shakeTimer = 0;
   private shakeIntensity = 0;
   private endProp: THREE.Group | null = null;
@@ -67,7 +275,7 @@ export class RunnerScene {
   private wallSlidePuffTimer = 0;
   private wasGrounded = true;
   private squashY = 1;
-  private readonly particleGeo = new THREE.BoxGeometry(0.2, 0.2, 0.2);
+  private readonly shardGeo = new THREE.OctahedronGeometry(0.14, 0);
   private readonly particleMats = new Map<string, THREE.MeshStandardMaterial>();
 
   constructor(initialLoadout: MinifigLoadout) {
@@ -123,12 +331,27 @@ export class RunnerScene {
     this.minifig.group.rotation.y = Math.PI / 2;
     this.scene.add(this.minifig.group);
 
+    // Soft oval ground contact shadow that visually grounds the minifig onto platforms
+    this.contactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.95, 0.34),
+      new THREE.MeshBasicMaterial({
+        map: getContactShadowTexture(),
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.72,
+      }),
+    );
+    this.contactShadow.renderOrder = 220;
+    this.contactShadow.visible = false;
+    this.scene.add(this.contactShadow);
+
     this.auraMesh = new THREE.Mesh(
       new THREE.SphereGeometry(1.12, 18, 14),
       new THREE.MeshBasicMaterial({
         color: '#fde047',
         transparent: true,
         opacity: 0.34,
+        blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
     );
@@ -149,6 +372,12 @@ export class RunnerScene {
     for (const lm of this.laserMeshes.values()) this.fxGroup.remove(lm);
     this.laserMeshes.clear();
     this.slimeMeshes.clear();
+    this.lavaBackTex = null;
+    this.lavaFrontTex = null;
+    this.lavaBackMesh = null;
+    this.lavaFrontMesh = null;
+    this.lavaEmberTimer = 0;
+    this.footLiftY = 0.12;
     while (this.worldGroup.children.length > 0) {
       this.worldGroup.remove(this.worldGroup.children[0]);
     }
@@ -202,10 +431,10 @@ export class RunnerScene {
       }
     }
 
-    // Intro pipe (after exiting a puzzle room!)
+    // Intro pipe (2D Mario-style tube resting cleanly on top of the starting platform!)
     if (stretch.hasIntroPipe) {
-      const introPipe = createBrickPipe('#facc15', 1.6, true);
-      introPipe.position.set(-1.6, 0, 0.25);
+      const introPipe = createPipe2D('#facc15', 1.6, true, 130);
+      introPipe.position.set(-1.6, 1.0, 0.08);
       this.worldGroup.add(introPipe);
     }
 
@@ -245,10 +474,10 @@ export class RunnerScene {
       }
     }
 
-    // 2D-plane grounded LEGO platforms:
-    // - Upper tiers sit recessed behind main terrain (tallest furthest back so pyramids mesh naturally!)
-    // - Solid & pipe-base platforms extend cleanly down to y=-8 as grounded hills/cliffs
-    // - Overhead cave ceilings extend upward to y=+18
+    // 2D-plane grounded LEGO platforms with tight Z layering so perspective parallax stays razor-crisp:
+    // - Upper tiers sit subtly recessed behind main terrain
+    // - Solid & pipe-base platforms extend cleanly down as grounded hills/cliffs
+    // - Overhead cave ceilings extend upward
     // - Floating pieces (spring, moving, crumble) stay compact so they read as suspended blocks
     const upperSorted = stretch.platforms
       .filter((p) => p.tier === 'upper')
@@ -275,19 +504,19 @@ export class RunnerScene {
       let zLayer: number;
       let order: number;
       if (isCeiling) {
-        zLayer = -0.15 + (ceilIdx % 6) * 0.04;
+        zLayer = -0.04 + (ceilIdx % 6) * 0.015;
         order = 150 + ceilIdx * 4;
         ceilIdx++;
       } else if (isUpperTier) {
         const rank = upperRank.get(p.id) ?? 0;
-        zLayer = -1.65 + (rank % 12) * 0.05;
+        zLayer = -0.52 + (rank % 10) * 0.025;
         order = 10 + rank * 4;
       } else if (isWall) {
-        zLayer = 0.12 + (wallIdx % 6) * 0.05;
+        zLayer = 0.02 + (wallIdx % 6) * 0.015;
         order = 180 + wallIdx * 4;
         wallIdx++;
       } else {
-        zLayer = -0.65 + (mainIdx % 14) * 0.05;
+        zLayer = -0.2 + (mainIdx % 10) * 0.02;
         order = 80 + mainIdx * 4;
         mainIdx++;
       }
@@ -307,13 +536,13 @@ export class RunnerScene {
           new THREE.BoxGeometry(p.w * 0.72, 0.24, 0.45),
           getPlasticMaterial('#ef4444', 0.28, 0.04, '#f97316', 0.16),
         );
-        pad.position.set(0, p.h / 2 + 0.22, 0.18);
+        pad.position.set(0, p.h / 2 + 0.16, 0.18);
         pad.renderOrder = order + 4;
         block.add(pad);
         const coilMat = getPlasticMaterial('#cbd5e1', 0.24, 0.65);
         for (const cx of [-p.w * 0.22, p.w * 0.22]) {
           const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.22, 12), coilMat);
-          coil.position.set(cx, p.h / 2 + 0.08, 0.18);
+          coil.position.set(cx, p.h / 2 + 0.04, 0.18);
           coil.renderOrder = order + 4;
           block.add(coil);
         }
@@ -338,7 +567,7 @@ export class RunnerScene {
     // Engraved golden coins (1) & rare glowing blue coins (10) on the foreground plane
     for (const stud of stretch.studs) {
       const coin = stud.kind === 'blue' ? createBlueCoin() : createEngravedCoin();
-      coin.position.set(stud.x, stud.y, 0.48);
+      coin.position.set(stud.x, stud.y, 0.38);
       this.worldGroup.add(coin);
       this.studMeshes.set(stud.id, coin);
     }
@@ -475,17 +704,20 @@ export class RunnerScene {
       this.slimeMeshes.set(sl.id, sg);
     }
 
-    // End pipe (Mario-style!) or Checkered Finish Flag
+    // End pipe (2D Mario-style tube matching the flat layered decor!) or Checkered Finish Flag
     if (stretch.endType === 'pipe') {
-      this.endProp = createBrickPipe(theme.pipeColor, 1.9, false);
-      this.endProp.position.set(stretch.endX, stretch.endY, 0.25);
-      // Floating glowing chevron marker above the pipe
-      const arrow = new THREE.Mesh(
-        new THREE.ConeGeometry(0.45, 0.75, 4),
-        getPlasticMaterial('#facc15', 0.2, 0.35, '#f59e0b', 0.35),
-      );
-      arrow.rotation.x = Math.PI;
-      arrow.position.y = 3.5;
+      this.endProp = createPipe2D(theme.pipeColor, 1.9, false, 230);
+      this.endProp.position.set(stretch.endX, stretch.endY, 0.34);
+      // Crisp glowing 2D downward chevron arrow bobbing above the pipe opening
+      const arrowMat = new THREE.SpriteMaterial({
+        map: getPipeArrowTexture(),
+        transparent: true,
+        depthWrite: false,
+      });
+      const arrow = new THREE.Sprite(arrowMat);
+      arrow.scale.set(1.2, 1.2, 1);
+      arrow.position.set(0, 3.45, 0.14);
+      arrow.renderOrder = 240;
       arrow.name = 'pipe-arrow';
       this.endProp.add(arrow);
     } else {
@@ -493,6 +725,65 @@ export class RunnerScene {
       this.endProp.position.set(stretch.endX, stretch.endY, 0.25);
     }
     this.worldGroup.add(this.endProp);
+
+    // World 5 (Caverne de Lave): Interactive bubbling molten lava sea below all blocks!
+    if (stretch.world === 5) {
+      const lavaY = PHYSICS_CONSTANTS.lavaSurfaceY;
+      const spanMinX = -18;
+      const spanMaxX = stretch.endX + 26;
+      const lavaW = spanMaxX - spanMinX;
+      const lavaCenterX = (spanMinX + spanMaxX) * 0.5;
+      const lavaDepth = 18;
+
+      // Back molten wave layer (sits in front of submerged block bases, behind player)
+      const backTex = getLavaWaveTexture('back').clone();
+      backTex.needsUpdate = true;
+      backTex.repeat.set(Math.max(4, lavaW / 8.5), 1);
+      this.lavaBackTex = backTex;
+      const backMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(lavaW, lavaDepth),
+        new THREE.MeshBasicMaterial({ map: backTex, transparent: true, depthWrite: false }),
+      );
+      backMesh.position.set(lavaCenterX, lavaY + 0.35 - lavaDepth / 2, 0.12);
+      backMesh.renderOrder = 210;
+      this.worldGroup.add(backMesh);
+      this.lavaBackMesh = backMesh;
+
+      // Warm upward volcanic heat-glow lighting the undersides of gaps & rock columns
+      const glowH = 2.6;
+      const glowMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(lavaW, glowH),
+        new THREE.MeshBasicMaterial({
+          map: getLavaHeatGlowTexture(),
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          opacity: 0.78,
+        }),
+      );
+      glowMesh.position.set(lavaCenterX, lavaY + glowH * 0.42, 0.18);
+      glowMesh.renderOrder = 212;
+      this.worldGroup.add(glowMesh);
+
+      // Front translucent lava wave layer (in front of minifig Z=0.42 so player splashes & sinks INTO the lava!)
+      const frontTex = getLavaWaveTexture('front').clone();
+      frontTex.needsUpdate = true;
+      frontTex.repeat.set(Math.max(4, lavaW / 7.2), 1);
+      this.lavaFrontTex = frontTex;
+      const frontMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(lavaW, lavaDepth),
+        new THREE.MeshBasicMaterial({
+          map: frontTex,
+          transparent: true,
+          opacity: 0.9,
+          depthWrite: false,
+        }),
+      );
+      frontMesh.position.set(lavaCenterX, lavaY + 0.14 - lavaDepth / 2, 0.56);
+      frontMesh.renderOrder = 270;
+      this.worldGroup.add(frontMesh);
+      this.lavaFrontMesh = frontMesh;
+    }
   }
 
   shake(intensity = 0.25, duration = 0.22): void {
@@ -500,24 +791,138 @@ export class RunnerScene {
     this.shakeTimer = Math.max(this.shakeTimer, duration);
   }
 
-  /** Juicy stomp effect: expanding shockwave ring + floating +5 coin badge + brick burst + camera shake. */
-  stompEffect(x: number, y: number, color: string): void {
-    this.burst(x, y, color, 14);
-    this.burst(x, y + 0.2, '#facc15', 8);
-    this.shake(0.28, 0.22);
+  private spawnFlash(x: number, y: number, color: string, baseScale = 1.6, maxLife = 0.2, z = 0.68): void {
+    const mat = new THREE.SpriteMaterial({
+      map: getGlowOrbTexture(),
+      color,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(x, y, z);
+    sprite.scale.set(baseScale, baseScale, 1);
+    sprite.renderOrder = 320;
+    this.fxGroup.add(sprite);
+    this.flashes.push({ sprite, baseScale, life: 0, maxLife });
+  }
 
+  private spawnRing(
+    x: number,
+    y: number,
+    z: number,
+    color: string,
+    baseRadius = 0.55,
+    maxScale = 2.8,
+    maxLife = 0.4,
+    tiltX = 0,
+  ): void {
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.25, 0.48, 28),
+      new THREE.PlaneGeometry(baseRadius * 2, baseRadius * 2),
       new THREE.MeshBasicMaterial({
-        color: '#fef08a',
+        map: getRingGlowTexture(),
+        color,
         side: THREE.DoubleSide,
         transparent: true,
         opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
       }),
     );
-    ring.position.set(x, y - 0.15, 0.4);
+    ring.position.set(x, y, z);
+    ring.rotation.x = tiltX;
+    ring.renderOrder = 310;
     this.fxGroup.add(ring);
-    this.shockwaves.push({ mesh: ring, life: 0, maxLife: 0.42 });
+    this.shockwaves.push({ mesh: ring, maxScale, life: 0, maxLife });
+  }
+
+  /** Twinkling 4-point star sparkles (additive luminous glow). */
+  sparkleBurst(x: number, y: number, color: string, count = 8, speedScale = 1, scale = 0.55): void {
+    const starTex = getSparkleStarTexture();
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: starTex,
+        color,
+        transparent: true,
+        opacity: 1,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.set(x + (Math.random() - 0.5) * 0.25, y + (Math.random() - 0.5) * 0.25, 0.72);
+      const s = scale * (0.7 + Math.random() * 0.65);
+      sprite.scale.set(s, s, 1);
+      sprite.renderOrder = 325;
+      this.fxGroup.add(sprite);
+
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+      const speed = (1.6 + Math.random() * 3.1) * speedScale;
+      this.particles.push({
+        obj: sprite,
+        kind: 'sparkle',
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed + 1.1 * speedScale,
+        vz: (Math.random() - 0.5) * 0.8,
+        gravity: 3.4,
+        baseScale: s,
+        spin: (Math.random() - 0.5) * 8,
+        life: 0,
+        maxLife: 0.36 + Math.random() * 0.24,
+      });
+    }
+  }
+
+  /** Soft painterly cloud/dust puffs that billow outward and dissolve gently. */
+  puffBurst(x: number, y: number, color: string, count = 5, spread = 1.6, scale = 0.55): void {
+    const puffTex = getPuffTexture();
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: puffTex,
+        color,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.set(x + (Math.random() - 0.5) * 0.3, y + (Math.random() - 0.5) * 0.15, 0.64);
+      const s = scale * (0.75 + Math.random() * 0.5);
+      sprite.scale.set(s, s, 1);
+      sprite.renderOrder = 305;
+      this.fxGroup.add(sprite);
+
+      const side = count > 1 ? (i / (count - 1) - 0.5) * 2 : (Math.random() - 0.5) * 2;
+      this.particles.push({
+        obj: sprite,
+        kind: 'puff',
+        vx: side * spread + (Math.random() - 0.5) * 0.6,
+        vy: 0.5 + Math.random() * 1.1,
+        vz: (Math.random() - 0.5) * 0.3,
+        gravity: -0.6,
+        baseScale: s,
+        spin: (Math.random() - 0.5) * 2.5,
+        life: 0,
+        maxLife: 0.34 + Math.random() * 0.18,
+      });
+    }
+  }
+
+  /** Crisp golden coin pickup: warm luminous flash + twinkling stars + mini ring. */
+  coinEffect(x: number, y: number): void {
+    this.spawnFlash(x, y, '#fef08a', 1.35, 0.16);
+    this.spawnRing(x, y, 0.62, '#fde047', 0.35, 2.2, 0.28);
+    this.sparkleBurst(x, y, '#fef08a', 5, 0.85, 0.48);
+    this.sparkleBurst(x, y, '#ffffff', 3, 0.65, 0.34);
+  }
+
+  /** Juicy stomp effect: expanding luminous shockwave + floating +5 badge + puffs, shards & stars. */
+  stompEffect(x: number, y: number, color: string): void {
+    this.spawnFlash(x, y + 0.1, '#fef08a', 2.0, 0.2);
+    this.spawnRing(x, y - 0.05, 0.6, '#fef08a', 0.48, 3.1, 0.38);
+    this.puffBurst(x, y + 0.05, '#f8fafc', 4, 2.0, 0.72);
+    this.burst(x, y + 0.1, color, 8);
+    this.sparkleBurst(x, y + 0.2, '#fde047', 7, 1.05, 0.52);
+    this.shake(0.24, 0.2);
 
     const spriteMat = new THREE.SpriteMaterial({
       map: getPlusFiveTexture(),
@@ -525,30 +930,21 @@ export class RunnerScene {
       depthTest: false,
     });
     const sprite = new THREE.Sprite(spriteMat);
-    sprite.position.set(x, y + 0.7, 0.8);
+    sprite.position.set(x, y + 0.75, 0.85);
     sprite.scale.set(1.25, 0.75, 1);
+    sprite.renderOrder = 350;
     this.fxGroup.add(sprite);
     this.badges.push({ sprite, life: 0, maxLife: 0.78 });
   }
 
-  /** Juicy rare blue coin effect: cyan sparkle burst + shockwave ring + floating +10 badge. */
+  /** Juicy rare blue coin effect: diamond cyan flash + double ring + star burst + floating +10 badge. */
   blueCoinEffect(x: number, y: number): void {
-    this.burst(x, y, '#38bdf8', 12);
-    this.burst(x, y + 0.15, '#e0f2fe', 6);
-    this.shake(0.18, 0.16);
-
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.28, 0.54, 28),
-      new THREE.MeshBasicMaterial({
-        color: '#7dd3fc',
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.95,
-      }),
-    );
-    ring.position.set(x, y, 0.55);
-    this.fxGroup.add(ring);
-    this.shockwaves.push({ mesh: ring, life: 0, maxLife: 0.45 });
+    this.spawnFlash(x, y, '#7dd3fc', 2.2, 0.22);
+    this.spawnRing(x, y, 0.64, '#38bdf8', 0.45, 3.3, 0.42);
+    this.spawnRing(x, y, 0.65, '#e0f2fe', 0.28, 2.3, 0.32);
+    this.sparkleBurst(x, y, '#38bdf8', 8, 1.05, 0.62);
+    this.sparkleBurst(x, y + 0.1, '#ffffff', 5, 0.85, 0.44);
+    this.shake(0.16, 0.14);
 
     const spriteMat = new THREE.SpriteMaterial({
       map: getPlusTenTexture(),
@@ -556,234 +952,140 @@ export class RunnerScene {
       depthTest: false,
     });
     const sprite = new THREE.Sprite(spriteMat);
-    sprite.position.set(x, y + 0.65, 0.9);
+    sprite.position.set(x, y + 0.7, 0.9);
     sprite.scale.set(1.45, 0.82, 1);
+    sprite.renderOrder = 350;
     this.fxGroup.add(sprite);
     this.badges.push({ sprite, life: 0, maxLife: 0.88 });
   }
 
-  private spawnRing(x: number, y: number, z: number, color: string, innerR = 0.25, outerR = 0.48, maxLife = 0.42): void {
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(innerR, outerR, 28),
-      new THREE.MeshBasicMaterial({
-        color,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.92,
-        depthWrite: false,
-      }),
-    );
-    ring.position.set(x, y, z);
-    ring.rotation.x = -Math.PI * 0.35;
-    this.fxGroup.add(ring);
-    this.shockwaves.push({ mesh: ring, life: 0, maxLife });
+  /** Radiant power-up pickup burst matched to invincibility / lasers / infinite-jumps. */
+  powerUpEffect(x: number, y: number, kind: PowerUpKind): void {
+    const color =
+      kind === 'invincibility' ? '#fde047' : kind === 'lasers' ? '#fb7185' : '#38bdf8';
+    this.spawnFlash(x, y, color, 2.6, 0.26);
+    this.spawnRing(x, y, 0.66, color, 0.5, 3.6, 0.44);
+    this.spawnRing(x, y, 0.67, '#ffffff', 0.3, 2.4, 0.3);
+    this.sparkleBurst(x, y, color, 10, 1.2, 0.64);
+    this.sparkleBurst(x, y, '#ffffff', 6, 0.9, 0.42);
+    this.shake(0.18, 0.15);
+  }
+
+  /** Molten lava splash fountain + steam clouds when falling into World 5 lava! */
+  lavaSplashEffect(x: number, y: number): void {
+    this.spawnFlash(x, y + 0.35, '#fb923c', 3.0, 0.28, 0.72);
+    this.spawnRing(x, y + 0.15, 0.68, '#fef08a', 0.55, 3.4, 0.44, -Math.PI * 0.36);
+    this.puffBurst(x, y + 0.4, '#fed7aa', 6, 2.2, 0.92);
+    this.sparkleBurst(x, y + 0.45, '#fde047', 10, 1.35, 0.58);
+    // Rising molten lava droplets arcing high out of the lava pool
+    let mat = this.particleMats.get('#f97316');
+    if (!mat) {
+      mat = getPlasticMaterial('#f97316', 0.18, 0.1, '#fef08a', 0.8);
+      this.particleMats.set('#f97316', mat);
+    }
+    for (let i = 0; i < 12; i++) {
+      const m = new THREE.Mesh(this.shardGeo, mat);
+      m.position.set(x + (Math.random() - 0.5) * 0.5, y + 0.15, 0.66);
+      this.fxGroup.add(m);
+      this.particles.push({
+        obj: m,
+        kind: 'shard',
+        vx: (Math.random() - 0.5) * 6.5,
+        vy: 5.5 + Math.random() * 5.2,
+        vz: (Math.random() - 0.5) * 1.4,
+        gravity: 16,
+        baseScale: 1.0 + Math.random() * 0.65,
+        spin: 6,
+        life: 0,
+        maxLife: 0.65 + Math.random() * 0.28,
+      });
+    }
+    this.shake(0.38, 0.28);
   }
 
   doubleJumpEffect(x: number, y: number): void {
-    this.burst(x, y + 0.08, '#bae6fd', 7);
-    this.spawnRing(x, y + 0.08, 0.56, '#e0f2fe', 0.18, 0.36, 0.34);
+    this.puffBurst(x, y + 0.08, '#e0f2fe', 5, 2.1, 0.6);
+    this.sparkleBurst(x, y + 0.12, '#7dd3fc', 5, 0.8, 0.4);
+    this.spawnRing(x, y + 0.06, 0.56, '#bae6fd', 0.42, 2.4, 0.34, -Math.PI * 0.36);
     this.squashY = 1.2;
   }
 
   springEffect(x: number, y: number): void {
-    this.burst(x, y + 0.12, '#fde047', 10);
-    this.spawnRing(x, y + 0.1, 0.56, '#facc15', 0.22, 0.45, 0.4);
+    this.spawnFlash(x, y + 0.18, '#fef08a', 1.85, 0.2);
+    this.sparkleBurst(x, y + 0.2, '#fde047', 8, 1.1, 0.52);
+    this.puffBurst(x, y + 0.08, '#fef9c3', 4, 1.8, 0.55);
+    this.spawnRing(x, y + 0.12, 0.58, '#facc15', 0.45, 2.9, 0.38, -Math.PI * 0.35);
     this.shake(0.16, 0.15);
     this.squashY = 1.26;
   }
 
+  /** Faceted gem shard burst (used for stomps, enemy hits, and celebration pops). */
   burst(x: number, y: number, color: string, count = 10): void {
     let mat = this.particleMats.get(color);
     if (!mat) {
-      mat = getPlasticMaterial(color, 0.22, 0.15, color, 0.2);
+      mat = getPlasticMaterial(color, 0.18, 0.18, color, 0.35);
       this.particleMats.set(color, mat);
     }
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(this.particleGeo, mat);
-      m.position.set(x, y, 0.6);
+      const m = new THREE.Mesh(this.shardGeo, mat);
+      m.position.set(x, y, 0.62);
       this.fxGroup.add(m);
-      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
-      const speed = 2.5 + Math.random() * 4.5;
+      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.45;
+      const speed = 2.4 + Math.random() * 4.2;
+      const s = 0.75 + Math.random() * 0.65;
+      m.scale.setScalar(s);
       this.particles.push({
-        mesh: m,
+        obj: m,
+        kind: 'shard',
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed + 2.8,
-        vz: (Math.random() - 0.5) * 2.5,
+        vz: (Math.random() - 0.5) * 1.6,
+        gravity: 14,
+        baseScale: s,
+        spin: 5 + Math.random() * 4,
         life: 0,
-        maxLife: 0.55 + Math.random() * 0.25,
+        maxLife: 0.48 + Math.random() * 0.24,
       });
     }
+  }
+
+  /** Finds the nearest walkable platform directly beneath (x, y) to align feet & contact shadow. */
+  private findSupportPlatform(
+    state: RunnerState,
+    x: number,
+    y: number,
+  ): { topY: number; z: number } | null {
+    if (!this.currentStretch) return null;
+    let bestTop = -Infinity;
+    let bestZ = -0.12;
+    for (const p of this.currentStretch.platforms) {
+      if (p.tier === 'ceiling' || p.kind === 'wall') continue;
+      const ap = state.platforms[p.id];
+      if (!ap || ap.crumbleState === 'fallen') continue;
+      if (x < ap.x - 0.35 || x > ap.x + p.w + 0.35) continue;
+      const topY = ap.y + p.h;
+      if (topY <= y + 0.25 && topY > bestTop) {
+        bestTop = topY;
+        bestZ = this.platformZ.get(p.id) ?? -0.12;
+      }
+    }
+    return bestTop > -Infinity ? { topY: bestTop, z: bestZ } : null;
+  }
+
+  /** Computes the exact perspective-compensated Y lift so feet at objZ sit flush on the 2D platform top at platZ. */
+  private computeSurfaceLift(y: number, objZ: number, platZ: number): number {
+    const camY = this.camera.position.y;
+    const camZ = this.camera.position.z;
+    const surfaceTop = y + 0.025;
+    const parallax = ((camY - surfaceTop) * (objZ - platZ)) / Math.max(4, camZ - platZ);
+    return Math.max(0.03, Math.min(0.28, 0.025 + parallax));
   }
 
   sync(state: RunnerState, dt: number, pipeDiveProgress = 0, followCamera = true): void {
     this.time += dt;
     if (!this.currentStretch) return;
 
-    // Platform transforms & crumble shake (preserving foreground/recessed Z layers!)
-    for (const p of this.currentStretch.platforms) {
-      const ap = state.platforms[p.id];
-      const obj = this.platformMeshes.get(p.id);
-      if (!obj || !ap) continue;
-      const shake = ap.crumbleState === 'shaking' ? Math.sin(this.time * 55) * 0.12 : 0;
-      const zLayer = this.platformZ.get(p.id) ?? 0;
-      obj.position.set(ap.x + p.w / 2 + shake, ap.y + p.h / 2, zLayer);
-    }
-
-    // Coin spin, gentle bob & glowing blue halo pulse
-    for (const stud of this.currentStretch.studs) {
-      const mesh = this.studMeshes.get(stud.id);
-      if (!mesh) continue;
-      if (state.collectedStudIds.has(stud.id)) {
-        mesh.visible = false;
-      } else {
-        mesh.visible = true;
-        mesh.rotation.y = this.time * (stud.kind === 'blue' ? 3.2 : 2.6) + stud.x * 0.4;
-        mesh.position.y = stud.y + Math.sin(this.time * 3.5 + stud.x) * 0.12;
-        if (stud.kind === 'blue') {
-          const halo = mesh.getObjectByName('blue-halo');
-          if (halo) {
-            const pulse = 0.94 + Math.sin(this.time * 6 + stud.x) * 0.14;
-            halo.scale.set(pulse, pulse, 1);
-          }
-        }
-      }
-    }
-
-    // Power-up spin, bob & halo pulse
-    for (const pu of this.currentStretch.powerUps ?? []) {
-      const pg = this.powerUpMeshes.get(pu.id);
-      if (!pg) continue;
-      if (state.collectedPowerUpIds.has(pu.id)) {
-        pg.visible = false;
-      } else {
-        pg.visible = true;
-        pg.rotation.y = this.time * 2.4 + pu.x * 0.5;
-        pg.position.y = pu.y + Math.sin(this.time * 3.8 + pu.x) * 0.2;
-        const halo = pg.getObjectByName('pu-halo');
-        if (halo) {
-          const hs = 0.94 + Math.sin(this.time * 6.5) * 0.12;
-          halo.scale.set(hs, hs, 1);
-        }
-      }
-    }
-
-    // Active laser bolts flying forward/backward
-    const activeIds = new Set<number>();
-    for (const l of state.lasers) {
-      activeIds.add(l.id);
-      let lm = this.laserMeshes.get(l.id);
-      if (!lm) {
-        lm = new THREE.Mesh(this.laserGeo, this.laserMat);
-        lm.rotation.z = Math.PI / 2;
-        this.fxGroup.add(lm);
-        this.laserMeshes.set(l.id, lm);
-      }
-      lm.position.set(l.x, l.y, 0.58);
-    }
-    for (const [id, lm] of this.laserMeshes.entries()) {
-      if (!activeIds.has(id)) {
-        this.fxGroup.remove(lm);
-        this.laserMeshes.delete(id);
-      }
-    }
-
-    // Glowing golden shield aura around the minifig during invincibility power-up
-    if (state.invinciblePowerTimer > 0) {
-      this.auraMesh.visible = true;
-      this.auraMesh.position.set(state.x, state.y + state.h * 0.5, 0.55);
-      const pulse = 1.0 + Math.sin(this.time * 14) * 0.1;
-      this.auraMesh.scale.setScalar(pulse);
-    } else {
-      this.auraMesh.visible = false;
-    }
-
-    // Enemies patrol / flap wings / squish
-    for (const s of state.slimes) {
-      const mesh = this.slimeMeshes.get(s.id);
-      if (!mesh) continue;
-      mesh.position.set(s.x, s.y, 0.42);
-      if (s.squished) {
-        mesh.scale.set(1.35, 0.2, 1.35);
-        mesh.visible = s.squishTimer < 0.35;
-      } else {
-        mesh.scale.set(1, 1 + Math.sin(this.time * 8 + s.x) * 0.08, 1);
-        const wingL = mesh.getObjectByName('wing-l');
-        const wingR = mesh.getObjectByName('wing-r');
-        if (wingL && wingR) {
-          const flap = Math.sin(this.time * 18 + s.x) * 0.55;
-          wingL.rotation.z = flap;
-          wingR.rotation.z = -flap;
-        }
-        mesh.visible = true;
-      }
-    }
-
-    // Bob pipe arrow
-    const arrow = this.endProp?.getObjectByName('pipe-arrow');
-    if (arrow) {
-      arrow.position.y = 3.55 + Math.sin(this.time * 4.5) * 0.35;
-      arrow.rotation.y = this.time * 2;
-    }
-
-    // Minifig position, vault somersault flip, & pose (clearly in front of recessed 2D upper-tier platforms!)
-    if (pipeDiveProgress > 0 && this.currentStretch.endType === 'pipe') {
-      const diveY = this.currentStretch.endY + 2.4 - pipeDiveProgress * 2.6;
-      this.minifig.group.position.set(this.currentStretch.endX, diveY, 0.25);
-      this.minifig.group.rotation.y = Math.PI * 0.2;
-      this.minifig.group.rotation.z = 0;
-      this.minifig.setPose('pipe-in');
-    } else {
-      this.minifig.group.position.set(state.x, state.y, 0.56);
-      const isWallSliding = state.wallSlideDir !== 0 && !state.grounded;
-      this.minifig.group.rotation.y =
-        state.facing === 1 ? Math.PI / 2 : -Math.PI / 2;
-      if (state.respawnFreezeTimer > 0) {
-        this.minifig.group.rotation.z = 0;
-      } else if (state.vaultTimer > 0) {
-        const progress = 1 - state.vaultTimer / 0.42;
-        this.minifig.group.rotation.z = -state.facing * progress * Math.PI * 2;
-      } else {
-        this.minifig.group.rotation.z = 0;
-      }
-
-      // Soft landing dust puff + playful squash-stretch on touchdown
-      if (!this.wasGrounded && state.grounded && state.respawnFreezeTimer <= 0) {
-        this.burst(state.x, state.y + 0.08, '#f1f5f9', 4);
-        this.squashY = 0.84;
-      }
-      this.wasGrounded = state.grounded;
-
-      // Ease squash-and-stretch smoothly back to 1.0
-      this.squashY += (1 - this.squashY) * Math.min(1, dt * 14);
-      const invXZ = 1 / Math.sqrt(Math.max(0.5, this.squashY));
-      this.minifig.group.scale.set(invXZ, this.squashY, invXZ);
-      this.minifig.setPose(
-        state.respawnFreezeTimer > 0
-          ? 'idle'
-          : isWallSliding
-            ? 'wall-slide'
-            : state.grounded
-              ? 'run'
-              : 'jump',
-      );
-      if (isWallSliding) {
-        this.wallSlidePuffTimer -= dt;
-        if (this.wallSlidePuffTimer <= 0) {
-          this.wallSlidePuffTimer = 0.085;
-          this.burst(state.x + state.wallSlideDir * 0.34, state.y + 0.9, '#e2e8f0', 2);
-        }
-      } else {
-        this.wallSlidePuffTimer = 0;
-      }
-    }
-    this.minifig.group.visible =
-      state.respawnFreezeTimer > 0 ||
-      state.invulnTimer <= 0 ||
-      Math.floor(state.invulnTimer * 16) % 2 === 0;
-    this.minifig.update(dt);
-
-    // Smooth look-ahead side-view 2.5D camera: zoomed out so more world is visible,
-    // and smoothly centers + tracks higher during vertical cave wall-jump climbs.
+    // 1) Update smooth look-ahead side-view 2.5D camera FIRST so surface projection has zero frame lag
     if (followCamera) {
       const portrait = this.camera.aspect < 0.85;
       const inVerticalClimb = state.wallSlideDir !== 0 || state.y > 4.2;
@@ -812,6 +1114,261 @@ export class RunnerScene {
       );
     }
 
+    // Platform transforms & crumble shake (preserving foreground/recessed Z layers!)
+    for (const p of this.currentStretch.platforms) {
+      const ap = state.platforms[p.id];
+      const obj = this.platformMeshes.get(p.id);
+      if (!obj || !ap) continue;
+      const shake = ap.crumbleState === 'shaking' ? Math.sin(this.time * 55) * 0.12 : 0;
+      const zLayer = this.platformZ.get(p.id) ?? 0;
+      obj.position.set(ap.x + p.w / 2 + shake, ap.y + p.h / 2, zLayer);
+    }
+
+    // Coin spin, gentle bob & glowing blue halo pulse
+    for (const stud of this.currentStretch.studs) {
+      const mesh = this.studMeshes.get(stud.id);
+      if (!mesh) continue;
+      if (state.collectedStudIds.has(stud.id)) {
+        mesh.visible = false;
+      } else {
+        mesh.visible = true;
+        mesh.rotation.y = this.time * (stud.kind === 'blue' ? 3.2 : 2.6) + stud.x * 0.4;
+        mesh.position.y = stud.y + Math.sin(this.time * 3.5 + stud.x) * 0.1;
+        if (stud.kind === 'blue') {
+          const halo = mesh.getObjectByName('blue-halo');
+          if (halo) {
+            const pulse = 0.94 + Math.sin(this.time * 6 + stud.x) * 0.14;
+            halo.scale.set(pulse, pulse, 1);
+          }
+        }
+      }
+    }
+
+    // Power-up spin, bob & halo pulse
+    for (const pu of this.currentStretch.powerUps ?? []) {
+      const pg = this.powerUpMeshes.get(pu.id);
+      if (!pg) continue;
+      if (state.collectedPowerUpIds.has(pu.id)) {
+        pg.visible = false;
+      } else {
+        pg.visible = true;
+        pg.rotation.y = this.time * 2.4 + pu.x * 0.5;
+        pg.position.y = pu.y + Math.sin(this.time * 3.8 + pu.x) * 0.18;
+        const halo = pg.getObjectByName('pu-halo');
+        if (halo) {
+          const hs = 0.94 + Math.sin(this.time * 6.5) * 0.12;
+          halo.scale.set(hs, hs, 1);
+        }
+      }
+    }
+
+    // Active laser bolts with bright core + additive glowing plasma aura
+    const activeIds = new Set<number>();
+    for (const l of state.lasers) {
+      activeIds.add(l.id);
+      let lg = this.laserMeshes.get(l.id);
+      if (!lg) {
+        lg = new THREE.Group();
+        const core = new THREE.Mesh(this.laserGeo, this.laserMat);
+        core.rotation.z = Math.PI / 2;
+        const outer = new THREE.Mesh(this.laserGeo, this.laserOuterMat);
+        outer.rotation.z = Math.PI / 2;
+        outer.scale.set(1.85, 1.35, 1.85);
+        const halo = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: getGlowOrbTexture(),
+            color: '#fb7185',
+            transparent: true,
+            opacity: 0.78,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        halo.scale.set(1.2, 0.75, 1);
+        lg.add(outer, core, halo);
+        this.fxGroup.add(lg);
+        this.laserMeshes.set(l.id, lg);
+      }
+      lg.position.set(l.x, l.y + this.footLiftY, 0.52);
+    }
+    for (const [id, lg] of this.laserMeshes.entries()) {
+      if (!activeIds.has(id)) {
+        this.fxGroup.remove(lg);
+        this.laserMeshes.delete(id);
+      }
+    }
+
+    // World 5 molten lava wave scrolling + ambient rising volcanic embers
+    if (this.currentStretch.world === 5 && this.lavaBackTex && this.lavaFrontTex) {
+      const lavaY = PHYSICS_CONSTANTS.lavaSurfaceY;
+      this.lavaBackTex.offset.x = (this.lavaBackTex.offset.x + dt * 0.085) % 1;
+      this.lavaFrontTex.offset.x = (this.lavaFrontTex.offset.x - dt * 0.135 + 1) % 1;
+      if (this.lavaBackMesh) {
+        this.lavaBackMesh.position.y = lavaY + 0.35 - 9 + Math.sin(this.time * 2.1) * 0.07;
+      }
+      if (this.lavaFrontMesh) {
+        this.lavaFrontMesh.position.y = lavaY + 0.14 - 9 + Math.cos(this.time * 2.7) * 0.06;
+      }
+      this.lavaEmberTimer -= dt;
+      if (this.lavaEmberTimer <= 0) {
+        this.lavaEmberTimer = 0.14;
+        const ex = this.camera.position.x + (Math.random() - 0.5) * 26;
+        const mat = new THREE.SpriteMaterial({
+          map: getGlowOrbTexture(),
+          color: Math.random() < 0.5 ? '#fde047' : '#fb923c',
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const ember = new THREE.Sprite(mat);
+        const s = 0.22 + Math.random() * 0.26;
+        ember.scale.set(s, s, 1);
+        ember.position.set(ex, lavaY + 0.15, 0.32 + Math.random() * 0.22);
+        ember.renderOrder = 265;
+        this.fxGroup.add(ember);
+        this.particles.push({
+          obj: ember,
+          kind: 'sparkle',
+          vx: (Math.random() - 0.5) * 1.1,
+          vy: 1.6 + Math.random() * 2.0,
+          vz: 0,
+          gravity: -0.25,
+          baseScale: s,
+          spin: 0,
+          life: 0,
+          maxLife: 0.9 + Math.random() * 0.8,
+        });
+      }
+    }
+
+    // Enemies patrol / flap wings / squish — grounded enemies sit flush on their platform surface
+    for (const s of state.slimes) {
+      const mesh = this.slimeMeshes.get(s.id);
+      if (!mesh) continue;
+      const slimeZ = 0.36;
+      const isFlying = Boolean(mesh.getObjectByName('wing-l'));
+      let slimeLift = 0;
+      if (!isFlying) {
+        const sup = this.findSupportPlatform(state, s.x, s.y);
+        slimeLift = this.computeSurfaceLift(s.y, slimeZ, sup?.z ?? -0.12);
+      }
+      mesh.position.set(s.x, s.y + slimeLift, slimeZ);
+      if (s.squished) {
+        mesh.scale.set(1.35, 0.2, 1.35);
+        mesh.visible = s.squishTimer < 0.35;
+      } else {
+        mesh.scale.set(1, 1 + Math.sin(this.time * 8 + s.x) * 0.08, 1);
+        const wingL = mesh.getObjectByName('wing-l');
+        const wingR = mesh.getObjectByName('wing-r');
+        if (wingL && wingR) {
+          const flap = Math.sin(this.time * 18 + s.x) * 0.55;
+          wingL.rotation.z = flap;
+          wingR.rotation.z = -flap;
+        }
+        mesh.visible = true;
+      }
+    }
+
+    // Bob 2D pipe arrow smoothly
+    const arrow = this.endProp?.getObjectByName('pipe-arrow');
+    if (arrow) {
+      arrow.position.y = 3.45 + Math.sin(this.time * 4.5) * 0.28;
+    }
+
+    // Minifig position, exact perspective surface grounding, contact shadow, vault flip & pose
+    const minifigZ = 0.42;
+    const support = this.findSupportPlatform(state, state.x, state.y);
+    const targetLift = this.computeSurfaceLift(state.y, minifigZ, support?.z ?? -0.12);
+    this.footLiftY += (targetLift - this.footLiftY) * Math.min(1, dt * 18);
+
+    if (pipeDiveProgress > 0 && this.currentStretch.endType === 'pipe') {
+      // Slide cleanly behind the 2D pipe front plane (z=0.34) so minifig disappears INTO the 2D tube!
+      const diveY = this.currentStretch.endY + 2.35 - pipeDiveProgress * 2.55;
+      this.minifig.group.position.set(this.currentStretch.endX, diveY, 0.14);
+      this.minifig.group.rotation.y = Math.PI * 0.15;
+      this.minifig.group.rotation.z = 0;
+      this.minifig.setPose('pipe-in');
+      this.contactShadow.visible = false;
+    } else {
+      const renderY = state.y + this.footLiftY;
+      this.minifig.group.position.set(state.x, renderY, minifigZ);
+      const isWallSliding = state.wallSlideDir !== 0 && !state.grounded;
+      this.minifig.group.rotation.y =
+        state.facing === 1 ? Math.PI / 2 : -Math.PI / 2;
+      if (state.respawnFreezeTimer > 0) {
+        this.minifig.group.rotation.z = 0;
+      } else if (state.vaultTimer > 0) {
+        const progress = 1 - state.vaultTimer / 0.42;
+        this.minifig.group.rotation.z = -state.facing * progress * Math.PI * 2;
+      } else {
+        this.minifig.group.rotation.z = 0;
+      }
+
+      // Soft ground contact shadow tucked right under feet on nearest platform below
+      if (support && state.y - support.topY < 4.5 && !isWallSliding) {
+        const heightAbove = Math.max(0, state.y - support.topY);
+        const factor = Math.max(0, 1 - heightAbove / 4.5);
+        const shadowLift = this.computeSurfaceLift(support.topY, 0.36, support.z);
+        this.contactShadow.visible = true;
+        this.contactShadow.position.set(state.x, support.topY + shadowLift - 0.02, 0.36);
+        this.contactShadow.scale.set(0.65 + factor * 0.45, 0.55 + factor * 0.45, 1);
+        (this.contactShadow.material as THREE.MeshBasicMaterial).opacity = 0.68 * factor;
+      } else {
+        this.contactShadow.visible = false;
+      }
+
+      // Soft painterly landing dust puff + playful squash-stretch on touchdown
+      if (!this.wasGrounded && state.grounded && state.respawnFreezeTimer <= 0) {
+        this.puffBurst(state.x, renderY + 0.04, '#f8fafc', 4, 1.5, 0.46);
+        this.squashY = 0.84;
+      }
+      this.wasGrounded = state.grounded;
+
+      // Ease squash-and-stretch smoothly back to 1.0
+      this.squashY += (1 - this.squashY) * Math.min(1, dt * 14);
+      const invXZ = 1 / Math.sqrt(Math.max(0.5, this.squashY));
+      this.minifig.group.scale.set(invXZ, this.squashY, invXZ);
+      this.minifig.setPose(
+        state.respawnFreezeTimer > 0
+          ? 'idle'
+          : isWallSliding
+            ? 'wall-slide'
+            : state.grounded
+              ? 'run'
+              : 'jump',
+      );
+      if (isWallSliding) {
+        this.wallSlidePuffTimer -= dt;
+        if (this.wallSlidePuffTimer <= 0) {
+          this.wallSlidePuffTimer = 0.095;
+          this.puffBurst(state.x + state.wallSlideDir * 0.34, renderY + 0.85, '#e2e8f0', 2, 0.7, 0.4);
+        }
+      } else {
+        this.wallSlidePuffTimer = 0;
+      }
+    }
+
+    // Glowing golden shield aura around the minifig during invincibility power-up
+    if (state.invinciblePowerTimer > 0) {
+      this.auraMesh.visible = true;
+      this.auraMesh.position.set(
+        this.minifig.group.position.x,
+        this.minifig.group.position.y + state.h * 0.5,
+        this.minifig.group.position.z + 0.05,
+      );
+      const pulse = 1.0 + Math.sin(this.time * 14) * 0.1;
+      this.auraMesh.scale.setScalar(pulse);
+    } else {
+      this.auraMesh.visible = false;
+    }
+
+    this.minifig.group.visible =
+      state.respawnFreezeTimer > 0 ||
+      state.invulnTimer <= 0 ||
+      Math.floor(state.invulnTimer * 16) % 2 === 0;
+    this.minifig.update(dt);
+
     // Place parallax backdrop perpendicular to camera filling 100% of viewport (cover mode, zero gap under/above!)
     const bgDist = 60;
     const camDir = new THREE.Vector3();
@@ -839,7 +1396,7 @@ export class RunnerScene {
       this.activeBgTex.offset.x = this.camera.position.x * 0.0055;
     }
 
-    // Update stomp shockwave rings
+    // Update luminous shockwave rings (snappy ease-out expansion)
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const sw = this.shockwaves[i];
       sw.life += dt;
@@ -850,17 +1407,35 @@ export class RunnerScene {
         continue;
       }
       const k = sw.life / sw.maxLife;
-      const scale = 0.7 + k * 3.2;
+      const eased = 1 - (1 - k) * (1 - k);
+      const scale = 0.45 + eased * sw.maxScale;
       sw.mesh.scale.set(scale, scale, 1);
-      (sw.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - k) * 0.9;
+      (sw.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - k) * 0.92;
     }
 
-    // Update floating +5 badges
+    // Update instant impact glow flashes
+    for (let i = this.flashes.length - 1; i >= 0; i--) {
+      const fl = this.flashes[i];
+      fl.life += dt;
+      if (fl.life >= fl.maxLife) {
+        this.fxGroup.remove(fl.sprite);
+        (fl.sprite.material as THREE.Material).dispose();
+        this.flashes.splice(i, 1);
+        continue;
+      }
+      const k = fl.life / fl.maxLife;
+      const s = fl.baseScale * (0.6 + k * 0.95);
+      fl.sprite.scale.set(s, s, 1);
+      (fl.sprite.material as THREE.SpriteMaterial).opacity = (1 - k) * (1 - k);
+    }
+
+    // Update floating +5 / +10 badges
     for (let i = this.badges.length - 1; i >= 0; i--) {
       const b = this.badges[i];
       b.life += dt;
       if (b.life >= b.maxLife) {
         this.fxGroup.remove(b.sprite);
+        (b.sprite.material as THREE.Material).dispose();
         this.badges.splice(i, 1);
         continue;
       }
@@ -869,23 +1444,42 @@ export class RunnerScene {
       (b.sprite.material as THREE.SpriteMaterial).opacity = k < 0.7 ? 1 : (1 - k) / 0.3;
     }
 
-    // Update particles
+    // Update sparkles, cloud puffs, and faceted gem shards
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.life += dt;
       if (pt.life >= pt.maxLife) {
-        this.fxGroup.remove(pt.mesh);
+        this.fxGroup.remove(pt.obj);
+        if (pt.kind !== 'shard') {
+          ((pt.obj as THREE.Sprite).material as THREE.Material).dispose();
+        }
         this.particles.splice(i, 1);
         continue;
       }
-      pt.vy -= 14 * dt;
-      pt.mesh.position.x += pt.vx * dt;
-      pt.mesh.position.y += pt.vy * dt;
-      pt.mesh.position.z += pt.vz * dt;
-      pt.mesh.rotation.x += 5 * dt;
-      pt.mesh.rotation.y += 4 * dt;
-      const scale = 1 - pt.life / pt.maxLife;
-      pt.mesh.scale.setScalar(scale);
+      const k = pt.life / pt.maxLife;
+      pt.vy -= pt.gravity * dt;
+      pt.obj.position.x += pt.vx * dt;
+      pt.obj.position.y += pt.vy * dt;
+      pt.obj.position.z += pt.vz * dt;
+
+      if (pt.kind === 'sparkle') {
+        const sp = pt.obj as THREE.Sprite;
+        const twinkle = 0.75 + Math.sin(this.time * 28 + i) * 0.25;
+        const s = pt.baseScale * (1 - k * 0.75) * twinkle;
+        sp.scale.set(s, s, 1);
+        (sp.material as THREE.SpriteMaterial).opacity = 1 - k * k;
+        (sp.material as THREE.SpriteMaterial).rotation += pt.spin * dt;
+      } else if (pt.kind === 'puff') {
+        const sp = pt.obj as THREE.Sprite;
+        const s = pt.baseScale * (0.75 + k * 1.05);
+        sp.scale.set(s, s, 1);
+        (sp.material as THREE.SpriteMaterial).opacity = (1 - k) * 0.65;
+        (sp.material as THREE.SpriteMaterial).rotation += pt.spin * dt;
+      } else {
+        pt.obj.rotation.x += pt.spin * dt;
+        pt.obj.rotation.y += pt.spin * 0.8 * dt;
+        pt.obj.scale.setScalar(pt.baseScale * (1 - k));
+      }
     }
   }
 }
