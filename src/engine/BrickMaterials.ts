@@ -1259,11 +1259,73 @@ export function getCaveBackdropTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+const terrainTexLoader = new THREE.TextureLoader();
+const terrainTexCache = new Map<string, THREE.Texture>();
+const terrainTexPending = new Map<string, ((tex: THREE.Texture) => void)[]>();
+
+const WORLD_TERRAIN_FILES: Record<number, string> = {
+  1: './images/textures/world-1-earth.jpg',
+  2: './images/textures/world-2-sand.jpg',
+  3: './images/textures/world-1-earth.jpg',
+  4: './images/textures/world-4-cloud.jpg',
+  5: './images/textures/world-5-lava.jpg',
+  6: './images/textures/world-6-castle.jpg',
+};
+
+function applyTerrainTextureWhenReady(
+  url: string,
+  repeatX: number,
+  repeatY: number,
+  mat: THREE.MeshBasicMaterial,
+): void {
+  const apply = (base: THREE.Texture) => {
+    const t = base.clone();
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 4;
+    t.repeat.set(repeatX, repeatY);
+    t.needsUpdate = true;
+    mat.map = t;
+    mat.needsUpdate = true;
+  };
+
+  const cached = terrainTexCache.get(url);
+  if (cached) {
+    apply(cached);
+    return;
+  }
+
+  let listeners = terrainTexPending.get(url);
+  if (listeners) {
+    listeners.push(apply);
+    return;
+  }
+  listeners = [apply];
+  terrainTexPending.set(url, listeners);
+  terrainTexLoader.load(
+    url,
+    (loaded) => {
+      loaded.colorSpace = THREE.SRGBColorSpace;
+      loaded.wrapS = THREE.RepeatWrapping;
+      loaded.wrapT = THREE.RepeatWrapping;
+      terrainTexCache.set(url, loaded);
+      const waiting = terrainTexPending.get(url) ?? [];
+      terrainTexPending.delete(url);
+      waiting.forEach((fn) => fn(loaded));
+    },
+    undefined,
+    () => {
+      terrainTexPending.delete(url);
+    },
+  );
+}
+
 /**
- * Reworked 2D-plane LEGO brick platform harmonized with the storybook world backgrounds.
- * - Solid main & upper platforms extend down as grounded terrain cliffs (`visualHeight > h`),
- *   so stepped multi-tier hills mesh seamlessly like Super Mario Run!
- * - Floating platforms (spring, moving, crumble) stay compact with a crisp LEGO bottom trim.
+ * Reworked 2D-plane platform combining:
+ * - Gorgeous repeating Nano Banana Mario-style terrain textures (earth, sand, cave rock, lava basalt, castle stone, sky clouds)
+ *   for grounded hills, cliffs, cave walls, and cavern ceilings!
+ * - Playful LEGO brick textures kept for interactive/special platforms (spring, moving, crumble, pipe-base).
  */
 export function createLayeredPlatform2D(
   w: number,
@@ -1295,7 +1357,7 @@ export function createLayeredPlatform2D(
   backOutline.renderOrder = baseRenderOrder + 1;
   group.add(backOutline);
 
-  // Main 2D LEGO brick mosaic plane
+  // Use procedural LEGO brick texture immediately as fallback (and permanently on special brick platforms!)
   const bodyTex = getLegoBrickBodyTexture(world, kind).clone();
   bodyTex.needsUpdate = true;
   bodyTex.repeat.set(Math.max(1, w / 2.6), Math.max(0.5, visualHeight / 2.6));
@@ -1304,6 +1366,23 @@ export function createLayeredPlatform2D(
     map: bodyTex,
     color: isUpperTier ? pal.upperTint : '#ffffff',
   });
+
+  // Grounded natural terrain & cave walls upgrade seamlessly to Nano Banana Mario-style textures
+  const useNaturalTerrain = kind === 'solid' || kind === 'wall';
+  if (useNaturalTerrain) {
+    const texUrl =
+      kind === 'wall'
+        ? './images/textures/cave-rock.jpg'
+        : (WORLD_TERRAIN_FILES[world] ?? WORLD_TERRAIN_FILES[1]);
+    const tileScale = kind === 'wall' ? 4.4 : 5.0;
+    applyTerrainTextureWhenReady(
+      texUrl,
+      Math.max(0.6, w / tileScale),
+      Math.max(0.5, visualHeight / tileScale),
+      bodyMat,
+    );
+  }
+
   const frontPlane = new THREE.Mesh(new THREE.PlaneGeometry(w, visualHeight), bodyMat);
   frontPlane.position.set(0, bodyCenterY, 0);
   frontPlane.renderOrder = baseRenderOrder + 2;

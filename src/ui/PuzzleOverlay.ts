@@ -10,7 +10,21 @@ import type {
 import { getWordIconSvg } from '../core/wordIcons';
 import { escapeHtml, renderFrenchWordHtml } from './wordMarkup';
 
-export const NANO_WORD_ART = new Set(['lune', 'riz', 'jus', 'lama', 'fil']);
+export const NANO_WORD_ART = new Set([
+  'lune',
+  'riz',
+  'jus',
+  'lama',
+  'fil',
+  'velo',
+  'fer',
+  'ver',
+  'vis',
+  'sofa',
+  'mur',
+  'rue',
+  'ami',
+]);
 
 export function renderWordPicture(wordId: string): string {
   if (NANO_WORD_ART.has(wordId)) {
