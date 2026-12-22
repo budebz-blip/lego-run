@@ -196,32 +196,33 @@ export function createCheckeredFlag(height = 4.2): THREE.Group {
   return group;
 }
 
-/** Classic timeless minifigure happy smile face print (two solid black dots + curved smile arc). */
-export function createMinifigFaceTexture(skinColor: string): THREE.CanvasTexture {
+/**
+ * Exact 1:1-pixel-ratio transparent face decal wrapped onto a 120° front cylinder arc
+ * (physical arc width 0.451 × height 0.22 ≈ 2.05:1 → canvas 512 × 250).
+ */
+export function createMinifigFaceDecalTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
-  canvas.height = 256;
+  canvas.height = 250;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = skinColor;
-    ctx.fillRect(0, 0, 512, 256);
-
+    ctx.clearRect(0, 0, 512, 250);
     const cx = 256;
 
-    // Two classic crisp solid black dot eyes centered slightly lower on the cylinder
+    // Two perfectly round classic black dot eyes
     ctx.fillStyle = '#141414';
-    for (const ex of [cx - 26, cx + 26]) {
+    for (const ex of [cx - 48, cx + 48]) {
       ctx.beginPath();
-      ctx.ellipse(ex, 118, 9.2, 10.2, 0, 0, Math.PI * 2);
+      ctx.arc(ex, 94, 21, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Gentle classic tight black smile arc sitting right beneath the eyes
+    // Classic gentle curved smile arc sitting cleanly beneath the eyes
     ctx.strokeStyle = '#141414';
-    ctx.lineWidth = 6.5;
+    ctx.lineWidth = 14;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(cx, 132, 30, 0.28 * Math.PI, 0.72 * Math.PI, false);
+    ctx.arc(cx, 120, 56, 0.22 * Math.PI, 0.78 * Math.PI, false);
     ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(canvas);

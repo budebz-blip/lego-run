@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { getPartById } from '../core/catalog';
 import type { MinifigLoadout } from '../core/types';
-import { createMinifigFaceTexture, createShirtTexture, getPlasticMaterial } from './BrickMaterials';
+import { createMinifigFaceDecalTexture, createShirtTexture, getPlasticMaterial } from './BrickMaterials';
 
 export type MinifigPose = 'idle' | 'run' | 'jump' | 'pipe-in' | 'pipe-out' | 'cheer' | 'tilt';
 
@@ -28,8 +28,17 @@ const HEAD_PROFILE = [
   new THREE.Vector2(0.0, 0.195),
 ];
 const sharedHeadGeo = new THREE.LatheGeometry(HEAD_PROFILE, 36);
-// In Three.js LatheGeometry, u=0.5 (phi=PI) lies at -Z; rotate 180° so face faces +Z and seam hides at -Z
-sharedHeadGeo.rotateY(Math.PI);
+const sharedFaceDecalGeo = new THREE.CylinderGeometry(
+  0.2158,
+  0.2158,
+  0.22,
+  28,
+  1,
+  true,
+  -Math.PI / 3,
+  (2 * Math.PI) / 3,
+);
+const sharedFaceDecalTex = createMinifigFaceDecalTexture();
 
 const sharedNeckGeo = new THREE.CylinderGeometry(0.132, 0.136, 0.095, 24);
 const sharedHeadStudGeo = new THREE.CylinderGeometry(0.108, 0.112, 0.092, 24);
@@ -500,26 +509,34 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
     const accPart = getPartById(loadout.accessoryId);
 
     const skinMat = getPlasticMaterial(loadout.skinColor, 0.34, 0.0);
-    const faceTex = createMinifigFaceTexture(loadout.skinColor);
-    const faceMat = new THREE.MeshPhysicalMaterial({
-      map: faceTex,
-      roughness: 0.34,
-      metalness: 0.0,
-      clearcoat: 0.22,
-      clearcoatRoughness: 0.28,
-      reflectivity: 0.38,
-    });
 
     // Neck cylinder
     const neck = new THREE.Mesh(sharedNeckGeo, skinMat);
     neck.position.y = -0.195;
     headPivot.add(neck);
 
-    // Classic rounded cylindrical minifigure head with satin printed wrap-around face
-    const head = new THREE.Mesh(sharedHeadGeo, faceMat);
+    // Solid seamless rounded cylindrical minifigure head
+    const head = new THREE.Mesh(sharedHeadGeo, skinMat);
     head.castShadow = true;
     head.receiveShadow = true;
     headPivot.add(head);
+
+    // Crisp 1:1 undistorted transparent face decal wrapped onto the straight front cylinder wall
+    const faceDecal = new THREE.Mesh(
+      sharedFaceDecalGeo,
+      new THREE.MeshPhysicalMaterial({
+        map: sharedFaceDecalTex,
+        transparent: true,
+        depthWrite: false,
+        roughness: 0.32,
+        metalness: 0.0,
+        clearcoat: 0.18,
+        clearcoatRoughness: 0.3,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+    );
+    headPivot.add(faceDecal);
 
     // Solid classic yellow top stud (no dark hole!)
     const headStud = new THREE.Mesh(sharedHeadStudGeo, skinMat);
