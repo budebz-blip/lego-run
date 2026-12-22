@@ -7,6 +7,7 @@ import {
   createEngravedCoin,
   createLayeredPlatform2D,
   createSkyTexture,
+  getCaveBackdropTexture,
   getPlasticMaterial,
   getPlusFiveTexture,
 } from './BrickMaterials';
@@ -127,139 +128,136 @@ export class RunnerScene {
     }
 
     const theme = WORLD_THEMES[stretch.world];
-    this.scene.background = createSkyTexture(theme.skyTop, theme.skyBottom);
-    this.scene.fog = new THREE.Fog(theme.fogColor, 34, 95);
+    const isFullCave = Boolean(stretch.isFullCave);
 
-    // Load world-specific Nano Banana panoramic backdrop with gentle haze scrim
-    (this.bgScrim.material as THREE.MeshBasicMaterial).color.set(theme.fogColor);
-    const applyBgTex = (tex: THREE.Texture): void => {
-      if (this.currentStretch?.world !== stretch.world) return;
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.wrapS = THREE.MirroredRepeatWrapping;
-      tex.wrapT = THREE.ClampToEdgeWrapping;
-      tex.repeat.set(1, 1);
-      const mat = this.bgBackdrop.material as THREE.MeshBasicMaterial;
-      mat.map = tex;
-      mat.needsUpdate = true;
-      this.activeBgTex = tex;
-      this.bgBackdrop.visible = true;
-      this.bgScrim.visible = true;
-    };
-
-    const cachedBg = this.bgTextureCache.get(stretch.world);
-    if (cachedBg) {
-      applyBgTex(cachedBg);
-    } else {
+    if (isFullCave) {
+      // 100% subterranean cavern atmosphere: deep crystal-blue rock backdrop instead of outdoor sky
+      this.scene.background = createSkyTexture('#071324', '#132a47');
+      this.scene.fog = new THREE.Fog('#0b1a30', 36, 98);
       this.bgBackdrop.visible = false;
       this.bgScrim.visible = false;
-      this.bgTextureLoader.load(
-        `./images/backgrounds/world-${stretch.world}.jpg`,
-        (loaded) => {
-          this.bgTextureCache.set(stretch.world, loaded);
-          applyBgTex(loaded);
-        },
-        undefined,
-        () => {
-          // Keep clean sky gradient fallback if image not present
-        },
-      );
+    } else {
+      this.scene.background = createSkyTexture(theme.skyTop, theme.skyBottom);
+      this.scene.fog = new THREE.Fog(theme.fogColor, 34, 95);
+
+      // Load world-specific Nano Banana panoramic backdrop with gentle haze scrim
+      (this.bgScrim.material as THREE.MeshBasicMaterial).color.set(theme.fogColor);
+      const applyBgTex = (tex: THREE.Texture): void => {
+        if (this.currentStretch?.world !== stretch.world || this.currentStretch?.isFullCave) return;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.MirroredRepeatWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.repeat.set(1, 1);
+        const mat = this.bgBackdrop.material as THREE.MeshBasicMaterial;
+        mat.map = tex;
+        mat.needsUpdate = true;
+        this.activeBgTex = tex;
+        this.bgBackdrop.visible = true;
+        this.bgScrim.visible = true;
+      };
+
+      const cachedBg = this.bgTextureCache.get(stretch.world);
+      if (cachedBg) {
+        applyBgTex(cachedBg);
+      } else {
+        this.bgBackdrop.visible = false;
+        this.bgScrim.visible = false;
+        this.bgTextureLoader.load(
+          `./images/backgrounds/world-${stretch.world}.jpg`,
+          (loaded) => {
+            this.bgTextureCache.set(stretch.world, loaded);
+            applyBgTex(loaded);
+          },
+          undefined,
+          () => {
+            // Keep clean sky gradient fallback if image not present
+          },
+        );
+      }
     }
 
     // Intro pipe (after exiting a puzzle room!)
     if (stretch.hasIntroPipe) {
       const introPipe = createBrickPipe('#facc15', 1.6, true);
-      introPipe.position.set(-1.6, 0, 0);
+      introPipe.position.set(-1.6, 0, 0.25);
       this.worldGroup.add(introPipe);
     }
 
-    // Cave backdrops behind vertical wall-jump chimneys
-    if (stretch.caveZones) {
-      const caveMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
-      const rimMat = getPlasticMaterial('#334155', 0.65, 0.08);
+    // Grounded crystalline cavern backdrops
+    const groundFloorY = -8;
+    const caveCeilingTopY = 18;
+    const caveTex = getCaveBackdropTexture();
+    if (isFullCave) {
+      const spanMinX = -12;
+      const spanMaxX = stretch.endX + 24;
+      const fullW = spanMaxX - spanMinX;
+      const fullH = caveCeilingTopY - groundFloorY;
+      const tex = caveTex.clone();
+      tex.needsUpdate = true;
+      tex.repeat.set(Math.max(1, fullW / 6), Math.max(1, fullH / 6));
+      const fullBack = new THREE.Mesh(
+        new THREE.PlaneGeometry(fullW, fullH),
+        new THREE.MeshBasicMaterial({ map: tex }),
+      );
+      fullBack.position.set((spanMinX + spanMaxX) / 2, (groundFloorY + caveCeilingTopY) / 2, -2.15);
+      fullBack.renderOrder = -20;
+      this.worldGroup.add(fullBack);
+    } else if (stretch.caveZones) {
       for (const cz of stretch.caveZones) {
-        const back = new THREE.Mesh(new THREE.BoxGeometry(cz.w, cz.h, 0.4), caveMat);
-        back.position.set(cz.x + cz.w / 2, cz.y + cz.h / 2, -2.1);
+        const caveTop = cz.y + cz.h;
+        const fullH = Math.max(cz.h, caveTop - groundFloorY);
+        const tex = caveTex.clone();
+        tex.needsUpdate = true;
+        tex.repeat.set(Math.max(1, cz.w / 5), Math.max(1, fullH / 5));
+        const back = new THREE.Mesh(
+          new THREE.PlaneGeometry(cz.w + 0.4, fullH),
+          new THREE.MeshBasicMaterial({ map: tex }),
+        );
+        back.position.set(cz.x + cz.w / 2, caveTop - fullH / 2, -2.05);
         back.renderOrder = -15;
         this.worldGroup.add(back);
-
-        // Subtle stone frame rails along the back of the chimney
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(cz.w + 0.5, 0.35, 0.5), rimMat);
-        rail.position.set(cz.x + cz.w / 2, cz.y + cz.h + 0.1, -2.0);
-        rail.renderOrder = -14;
-        this.worldGroup.add(rail);
       }
     }
 
-    // World-themed decorative 2D LEGO scenic silhouettes far behind the playfield (zero z-fighting!)
-    const maxMainX = Math.max(...stretch.platforms.map((p) => p.x + p.w), 40);
-    const propGroup = new THREE.Group();
-    const buildPropColor = (hex: string) =>
-      new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.58, depthWrite: false });
-    const propZ = -2.6;
-    for (let px = 4; px < maxMainX - 2; px += 11 + ((Math.round(px) * 7) % 5)) {
-      const hScale = 0.8 + ((Math.round(px) * 13) % 5) * 0.14;
-      if (stretch.world === 1 || stretch.world === 3) {
-        // Stylized LEGO pixel-stepped tree
-        const trunk = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 3.6 * hScale), buildPropColor('#78350f'));
-        trunk.position.set(px, 1.8 * hScale - 0.8, propZ);
-        const leaf1 = new THREE.Mesh(
-          new THREE.PlaneGeometry(3.2 * hScale, 1.4),
-          buildPropColor(stretch.world === 1 ? '#16a34a' : '#14532d'),
-        );
-        leaf1.position.set(px, 3.6 * hScale - 0.8, propZ + 0.02);
-        const leaf2 = new THREE.Mesh(
-          new THREE.PlaneGeometry(2.0 * hScale, 1.1),
-          buildPropColor(stretch.world === 1 ? '#22c55e' : '#15803d'),
-        );
-        leaf2.position.set(px, 4.7 * hScale - 0.8, propZ + 0.04);
-        propGroup.add(trunk, leaf1, leaf2);
-      } else if (stretch.world === 2) {
-        // Beach boardwalk pillar / umbrella silhouette
-        const pole = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 4.2 * hScale), buildPropColor('#b45309'));
-        pole.position.set(px, 2.0 * hScale - 0.6, propZ);
-        const top = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.9), buildPropColor('#f43f5e'));
-        top.position.set(px, 4.2 * hScale - 0.6, propZ + 0.02);
-        propGroup.add(pole, top);
-      } else if (stretch.world === 4) {
-        // Fluffy layered cloud brick banks floating in the sky
-        const c1 = new THREE.Mesh(new THREE.PlaneGeometry(4.4 * hScale, 1.1), buildPropColor('#ffffff'));
-        c1.position.set(px, 3.2 + (px % 4) * 0.6, propZ);
-        const c2 = new THREE.Mesh(new THREE.PlaneGeometry(2.4 * hScale, 0.9), buildPropColor('#e0f2fe'));
-        c2.position.set(px, 4.1 + (px % 4) * 0.6, propZ + 0.02);
-        propGroup.add(c1, c2);
-      } else if (stretch.world === 5) {
-        // Volcanic basalt spire / ember vent
-        const spire = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 5.2 * hScale), buildPropColor('#292524'));
-        spire.position.set(px, 2.1 * hScale - 1.4, propZ);
-        const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.45), buildPropColor('#f97316'));
-        glow.position.set(px, 4.8 * hScale - 1.4, propZ + 0.02);
-        propGroup.add(spire, glow);
-      } else {
-        // Royal castle crenellated battlement tower
-        const tower = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 5.8 * hScale), buildPropColor('#475569'));
-        tower.position.set(px, 2.4 * hScale - 1.2, propZ);
-        const banner = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.8), buildPropColor('#7c3aed'));
-        banner.position.set(px, 5.9 * hScale - 1.2, propZ + 0.02);
-        propGroup.add(tower, banner);
-      }
-    }
-    this.worldGroup.add(propGroup);
+    // 2D-plane grounded LEGO platforms:
+    // - Upper tiers sit recessed behind main terrain (tallest furthest back so pyramids mesh naturally!)
+    // - Solid & pipe-base platforms extend cleanly down to y=-8 as grounded hills/cliffs
+    // - Overhead cave ceilings extend upward to y=+18
+    // - Floating pieces (spring, moving, crumble) stay compact so they read as suspended blocks
+    const upperSorted = stretch.platforms
+      .filter((p) => p.tier === 'upper')
+      .sort((a, b) => b.y - a.y);
+    const upperRank = new Map<string, number>();
+    upperSorted.forEach((p, idx) => upperRank.set(p.id, idx));
 
-    // 2D-plane LEGO brick platforms with unique Z stride & renderOrder so zero planes ever z-fight!
-    let upperIdx = 0;
     let mainIdx = 0;
     let wallIdx = 0;
+    let ceilIdx = 0;
     for (const p of stretch.platforms) {
       const isUpperTier = p.tier === 'upper';
+      const isCeiling = p.tier === 'ceiling';
       const isWall = p.kind === 'wall';
+      const isGrounded = !isCeiling && (p.kind === 'solid' || p.kind === 'pipe-base');
+      const visualHeight = isCeiling
+        ? Math.max(p.h, caveCeilingTopY - p.y)
+        : isGrounded
+          ? Math.max(p.h, p.y + p.h - groundFloorY)
+          : p.h;
+      const visualKind = (isFullCave && p.kind === 'solid') || isCeiling ? 'wall' : p.kind;
+      const anchorMode = isCeiling ? 'up' : 'down';
+
       let zLayer: number;
       let order: number;
-      if (isUpperTier) {
-        zLayer = -1.45 + (upperIdx % 10) * 0.05;
-        order = 10 + upperIdx * 4;
-        upperIdx++;
+      if (isCeiling) {
+        zLayer = -0.15 + (ceilIdx % 6) * 0.04;
+        order = 150 + ceilIdx * 4;
+        ceilIdx++;
+      } else if (isUpperTier) {
+        const rank = upperRank.get(p.id) ?? 0;
+        zLayer = -1.65 + (rank % 12) * 0.05;
+        order = 10 + rank * 4;
       } else if (isWall) {
-        zLayer = 0.1 + (wallIdx % 6) * 0.05;
+        zLayer = 0.12 + (wallIdx % 6) * 0.05;
         order = 180 + wallIdx * 4;
         wallIdx++;
       } else {
@@ -268,7 +266,16 @@ export class RunnerScene {
         mainIdx++;
       }
 
-      const block = createLayeredPlatform2D(p.w, p.h, stretch.world, p.kind, isUpperTier, order);
+      const block = createLayeredPlatform2D(
+        p.w,
+        p.h,
+        stretch.world,
+        visualKind,
+        isUpperTier,
+        order,
+        visualHeight,
+        anchorMode,
+      );
       if (p.kind === 'spring') {
         const pad = new THREE.Mesh(
           new THREE.BoxGeometry(p.w * 0.72, 0.24, 0.45),
@@ -290,7 +297,7 @@ export class RunnerScene {
         const steps = Math.max(2, Math.floor(p.h / 2.2));
         for (let i = 0; i < steps; i++) {
           const cy = -p.h / 2 + 1.1 + i * ((p.h - 2.2) / Math.max(1, steps - 1));
-          const cone = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.5, 4), chevMat);
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.46, 4), chevMat);
           cone.position.set(0, cy, 0.14);
           cone.renderOrder = order + 4;
           block.add(cone);
@@ -338,7 +345,7 @@ export class RunnerScene {
     // End pipe (Mario-style!) or Checkered Finish Flag
     if (stretch.endType === 'pipe') {
       this.endProp = createBrickPipe(theme.pipeColor, 1.9, false);
-      this.endProp.position.set(stretch.endX, stretch.endY, 0);
+      this.endProp.position.set(stretch.endX, stretch.endY, 0.25);
       // Floating glowing chevron marker above the pipe
       const arrow = new THREE.Mesh(
         new THREE.ConeGeometry(0.45, 0.75, 4),
@@ -350,7 +357,7 @@ export class RunnerScene {
       this.endProp.add(arrow);
     } else {
       this.endProp = createCheckeredFlag(4.2);
-      this.endProp.position.set(stretch.endX, stretch.endY, 0);
+      this.endProp.position.set(stretch.endX, stretch.endY, 0.25);
     }
     this.worldGroup.add(this.endProp);
   }

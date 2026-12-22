@@ -235,6 +235,7 @@ export function stepRunner(
 
   // 1) Solid top surfaces (forgiving one-way tops on regular platforms, solid rims on walls)
   for (const p of stretch.platforms) {
+    if (p.tier === 'ceiling') continue;
     const ap = state.platforms[p.id];
     if (ap.crumbleState === 'fallen') continue;
 

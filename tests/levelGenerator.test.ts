@@ -68,4 +68,16 @@ describe('levelGenerator', () => {
       expect(caveFloor?.kind).toBe('solid');
     }
   });
+
+  it('includes dedicated 100% cave levels with branching passages and cavern ceilings', () => {
+    const fullCaveLevels = ALL_LEVELS.filter((l) => l.stretches.every((s) => s.isFullCave));
+    expect(fullCaveLevels.length).toBeGreaterThanOrEqual(4);
+    for (const lvl of fullCaveLevels) {
+      for (const s of lvl.stretches) {
+        expect(s.platforms.some((p) => p.tier === 'ceiling')).toBe(true);
+        expect(s.platforms.some((p) => p.tier === 'upper')).toBe(true);
+        expect(s.platforms.some((p) => p.kind === 'wall')).toBe(true);
+      }
+    }
+  });
 });

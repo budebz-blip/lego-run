@@ -141,7 +141,7 @@ export type PuzzleSpec =
 
 export type PlatformKind = 'solid' | 'spring' | 'moving-x' | 'moving-y' | 'crumble' | 'pipe-base' | 'wall';
 
-export type PlatformTier = 'main' | 'upper' | 'wall';
+export type PlatformTier = 'main' | 'upper' | 'wall' | 'ceiling';
 
 export interface StretchPlatform {
   id: string;
@@ -192,6 +192,7 @@ export interface RunnerStretch {
   studs: RunnerStud[];
   slimes: RunnerSlime[];
   caveZones?: CaveZone[];
+  isFullCave?: boolean;
   endType: 'pipe' | 'flag';
   endX: number;
   endY: number;

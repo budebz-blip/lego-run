@@ -180,7 +180,18 @@ type SetPieceType =
   | 'crumble-bridge'
   | 'moving-express'
   | 'wave-roller'
-  | 'cave-chimney';
+  | 'cave-chimney'
+  | 'cave-split-passage'
+  | 'cave-vault-pillars';
+
+/** Dedicated 100% underground cavern levels with branching upper/lower passages & wall-jump chimneys. */
+const FULL_CAVE_LEVEL_IDS = new Set<string>(['w1-l3', 'w3-l2', 'w5-l1', 'w5-l3', 'w6-l2']);
+
+const FULL_CAVE_PLAYLISTS: [SetPieceType[], SetPieceType[], SetPieceType[]] = [
+  ['cave-split-passage', 'cave-vault-pillars', 'cave-chimney'],
+  ['cave-vault-pillars', 'cave-chimney', 'cave-split-passage'],
+  ['cave-split-passage', 'cave-chimney', 'cave-vault-pillars'],
+];
 
 const WORLD_PLAYLISTS: Record<WorldId, SetPieceType[][]> = {
   // World 1 (Prairies): Breezy hills, twin decks, pyramid ruins, spring hop, early cave discovery
@@ -256,6 +267,139 @@ function addSetPiece(
     addStudArc(studs, `${idPrefix}-in`, startX + 0.2, shaftStart + 0.4, startY + 1.9, 1.2, 3);
     const { exitX, exitY } = addCaveShaft(idPrefix, shaftStart, startY, platforms, studs, caveZones);
     return { exitX, exitY: clampY(exitY - 4.2) };
+  }
+
+  if (piece === 'cave-split-passage') {
+    // Underground branching cavern: lower tunnel (slime + coins) OR high vaulted crystal gallery!
+    const gap = 2.2;
+    const baseX = startX + gap;
+    const baseY = clampY(startY);
+    const baseW = 15.2;
+    platforms.push({
+      id: `${idPrefix}-csp-low`,
+      x: baseX,
+      y: baseY,
+      w: baseW,
+      h: 1,
+      kind: 'solid',
+      colorIndex: 3,
+      tier: 'main',
+    });
+    addStudArc(studs, `${idPrefix}-csp-in`, startX + 0.2, baseX + 0.6, baseY + 1.9, 1.3, 3);
+
+    // Lower tunnel coin line + patrolling slime
+    addStudArc(studs, `${idPrefix}-csp-lt`, baseX + 2.2, baseX + 12.6, baseY + 1.75, 0.2, 4);
+    slimes.push({
+      id: `${idPrefix}-csp-sl`,
+      x: baseX + 7.6,
+      y: baseY + 1,
+      minX: baseX + 3.0,
+      maxX: baseX + 12.0,
+      speed: 1.05 + world * 0.14,
+      dir: -1,
+    });
+
+    // Mid-height stone entry ledge -> long upper cavern gallery passage!
+    const stepX = baseX + 1.0;
+    const stepY = baseY + 2.55;
+    platforms.push({
+      id: `${idPrefix}-csp-step`,
+      x: stepX,
+      y: stepY,
+      w: 3.4,
+      h: 0.9,
+      kind: 'solid',
+      colorIndex: 2,
+      tier: 'upper',
+    });
+    const galX = baseX + 5.8;
+    const galY = baseY + 3.6;
+    const galW = 8.4;
+    platforms.push({
+      id: `${idPrefix}-csp-gal`,
+      x: galX,
+      y: galY,
+      w: galW,
+      h: 0.9,
+      kind: 'solid',
+      colorIndex: 2,
+      tier: 'upper',
+    });
+    addStudArc(studs, `${idPrefix}-csp-ua`, stepX + 1.0, galX + 0.8, stepY + 1.8, 1.5, 3);
+    addStudGrid(studs, `${idPrefix}-csp-ug`, galX + 1.6, galY + 1.65, 4, 2, 1.05, 0.9);
+
+    // Sculpted overhead cavern roof hanging above the upper passage
+    platforms.push({
+      id: `${idPrefix}-csp-ceil`,
+      x: baseX - 0.6,
+      y: galY + 4.4,
+      w: baseW + 1.2,
+      h: 1.4,
+      kind: 'solid',
+      colorIndex: 3,
+      tier: 'ceiling',
+    });
+
+    return { exitX: baseX + baseW, exitY: baseY };
+  }
+
+  if (piece === 'cave-vault-pillars') {
+    // Subterranean chasm with stepped stone pillars + high ceiling-hugger passage (double-jump friendly!)
+    let x = startX;
+    let y = clampY(startY);
+    const pillarDefs = [
+      { gap: 2.3, w: 3.8, dy: 0.4 },
+      { gap: 2.5, w: 4.2, dy: 1.4 },
+      { gap: 2.4, w: 4.0, dy: 0.2 },
+    ];
+    const startPillarX = x + pillarDefs[0].gap;
+    pillarDefs.forEach((pd, i) => {
+      const nextY = clampY(startY + pd.dy);
+      const px = x + pd.gap;
+      platforms.push({
+        id: `${idPrefix}-cvp-p${i}`,
+        x: px,
+        y: nextY,
+        w: pd.w,
+        h: 1,
+        kind: 'solid',
+        colorIndex: 3,
+        tier: 'main',
+      });
+      addStudArc(studs, `${idPrefix}-cvp-g${i}`, x + 0.2, px + 0.5, Math.max(y, nextY) + 1.85, 1.4, 3);
+      x = px + pd.w;
+      y = nextY;
+    });
+
+    // High subterranean skyway passage spanning across the chasm!
+    const highX = startPillarX + 3.2;
+    const highY = clampY(startY + 4.0);
+    const highW = 8.2;
+    platforms.push({
+      id: `${idPrefix}-cvp-high`,
+      x: highX,
+      y: highY,
+      w: highW,
+      h: 0.9,
+      kind: 'solid',
+      colorIndex: 2,
+      tier: 'upper',
+    });
+    addCoinDiamond(studs, `${idPrefix}-cvp-dia`, highX + highW * 0.5, highY + 2.35);
+
+    // Overhead vaulted cave roof
+    platforms.push({
+      id: `${idPrefix}-cvp-ceil`,
+      x: startPillarX - 1.0,
+      y: highY + 4.3,
+      w: x - startPillarX + 2.0,
+      h: 1.4,
+      kind: 'solid',
+      colorIndex: 3,
+      tier: 'ceiling',
+    });
+
+    return { exitX: x, exitY: y };
   }
 
   if (piece === 'stepping-stones') {
@@ -640,6 +784,9 @@ function buildStretch(
   const slimes: RunnerSlime[] = [];
   const caveZones: CaveZone[] = [];
 
+  const levelId = `w${world}-l${levelNumber}`;
+  const isFullCave = FULL_CAVE_LEVEL_IDS.has(levelId);
+
   let cursorX = -3;
   let cursorY = 0;
 
@@ -655,18 +802,34 @@ function buildStretch(
     colorIndex: 0,
     tier: 'main',
   });
+  if (isFullCave) {
+    platforms.push({
+      id: `w${world}l${levelNumber}s${stretchIndex}-start-ceil`,
+      x: cursorX - 2,
+      y: cursorY + 7.2,
+      w: startLen + 4,
+      h: 1.4,
+      kind: 'solid',
+      colorIndex: 3,
+      tier: 'ceiling',
+    });
+  }
   addStudArc(studs, 'start', cursorX + 5.2, cursorX + 8.8, cursorY + 2.1, 0.5, 3);
   cursorX += startLen;
 
-  // Pick this stretch's curated 3-set-piece playlist (rotated gently by levelNumber for variety!)
-  const basePlaylist = WORLD_PLAYLISTS[world][stretchIndex];
-  const rotated: SetPieceType[] = basePlaylist.map((_, i) => {
-    // Keep cave chimneys on their signature middle slot; rotate surrounding pieces per level
-    if (basePlaylist[i] === 'cave-chimney') return 'cave-chimney';
-    const nextIdx = (i + (levelNumber - 1)) % basePlaylist.length;
-    const candidate = basePlaylist[nextIdx];
-    return candidate === 'cave-chimney' ? basePlaylist[i] : candidate;
-  });
+  // Pick this stretch's curated 3-set-piece playlist
+  const basePlaylist = isFullCave
+    ? FULL_CAVE_PLAYLISTS[stretchIndex]
+    : WORLD_PLAYLISTS[world][stretchIndex];
+  const rotated: SetPieceType[] = isFullCave
+    ? basePlaylist
+    : basePlaylist.map((_, i) => {
+        // Keep cave chimneys on their signature middle slot; rotate surrounding pieces per level
+        if (basePlaylist[i] === 'cave-chimney') return 'cave-chimney';
+        const nextIdx = (i + (levelNumber - 1)) % basePlaylist.length;
+        const candidate = basePlaylist[nextIdx];
+        return candidate === 'cave-chimney' ? basePlaylist[i] : candidate;
+      });
 
   rotated.forEach((piece, idx) => {
     const res = addSetPiece(
@@ -700,6 +863,18 @@ function buildStretch(
     colorIndex: 1,
     tier: 'main',
   });
+  if (isFullCave) {
+    platforms.push({
+      id: `w${world}l${levelNumber}s${stretchIndex}-end-ceil`,
+      x: endPlatX - 1.5,
+      y: endPlatY + 7.5,
+      w: endPlatW + 4,
+      h: 1.4,
+      kind: 'solid',
+      colorIndex: 3,
+      tier: 'ceiling',
+    });
+  }
   addStudArc(studs, 'end', cursorX + 0.3, endPlatX + 0.6, Math.max(cursorY, endPlatY) + 1.9, 1.3, 3);
 
   return {
@@ -711,6 +886,7 @@ function buildStretch(
     studs,
     slimes,
     caveZones: caveZones.length > 0 ? caveZones : undefined,
+    isFullCave: isFullCave || undefined,
     endType: stretchIndex === 2 ? 'flag' : 'pipe',
     endX: endPlatX + 5.8,
     endY: endPlatY + 1,

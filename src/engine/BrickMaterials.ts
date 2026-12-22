@@ -715,65 +715,79 @@ export function createShirtTexture(
 }
 
 // ============================================================================
-// 2D-PLANE MULTI-BRICK LEGO PLATFORM TEXTURES & BUILDER (MIX OF 2D & 3D)
+// 2D-PLANE STORYBOOK LEGO PLATFORM TEXTURES & GROUNDED HILL BUILDER
 // ============================================================================
 
 interface WorldBrickPalette {
   cap: string[];
+  capDark: string;
   body: string[];
   mortar: string;
-  accent: string;
-  hasTufts: boolean;
+  border: string;
+  upperTint: string;
+  capStyle: 'grass' | 'sand' | 'moss' | 'cloud' | 'lava' | 'castle';
 }
 
 const WORLD_BRICK_PALETTES: Record<number, WorldBrickPalette> = {
   1: {
-    // Prairies: lush green LEGO grass over warm terracotta/earth bricks
-    cap: ['#22c55e', '#4ade80', '#16a34a', '#34d399'],
-    body: ['#b45309', '#92400e', '#c26d1f', '#a16207', '#78350f'],
-    mortar: '#3b1f0b',
-    accent: '#86efac',
-    hasTufts: true,
+    // Prairies: sunlit meadow green LEGO grass over warm honey-terracotta earth bricks
+    cap: ['#67c95e', '#52b84a', '#7cd66e', '#46a840'],
+    capDark: '#2f7a2c',
+    body: ['#d7a067', '#c98e54', '#e0ad74', '#be8249', '#cfa06b'],
+    mortar: '#8f5d32',
+    border: '#7a4d27',
+    upperTint: '#b8c9d9',
+    capStyle: 'grass',
   },
   2: {
-    // Beach: golden sand cap over sandstone/coral bricks
-    cap: ['#facc15', '#fde047', '#eab308', '#fef08a'],
-    body: ['#d97706', '#f59e0b', '#c2410c', '#b45309', '#ea580c'],
-    mortar: '#451a03',
-    accent: '#fef9c3',
-    hasTufts: false,
+    // Beach: warm pastel golden sand over sunlit coral-sandstone LEGO bricks
+    cap: ['#fae18c', '#f5d26e', '#fceaa4', '#ecc45b'],
+    capDark: '#c49635',
+    body: ['#e6b177', '#da9e62', '#edc08b', '#cf8f54', '#e0a970'],
+    mortar: '#a16938',
+    border: '#8c582c',
+    upperTint: '#cbd5e1',
+    capStyle: 'sand',
   },
   3: {
-    // Forest: deep moss canopy over dark timber/bark bricks
-    cap: ['#16a34a', '#15803d', '#22c55e', '#4ade80'],
-    body: ['#78350f', '#5c2d0e', '#92400e', '#6b3410', '#854d0e'],
-    mortar: '#271104',
-    accent: '#86efac',
-    hasTufts: true,
+    // Forest: misty sage-emerald moss over warm cedar timber LEGO bricks
+    cap: ['#5ec278', '#48ab63', '#72cf89', '#3d9655'],
+    capDark: '#26693a',
+    body: ['#b37c54', '#a16b45', '#bf8a62', '#915d39', '#aa744d'],
+    mortar: '#633c22',
+    border: '#52301a',
+    upperTint: '#b6d1c6',
+    capStyle: 'moss',
   },
   4: {
-    // Sky Clouds: fluffy white/ice cloud cap over sky-blue & lavender bricks
-    cap: ['#f8fafc', '#e0f2fe', '#ffffff', '#bae6fd'],
-    body: ['#60a5fa', '#3b82f6', '#818cf8', '#93c5fd', '#6366f1'],
-    mortar: '#1e3a8a',
-    accent: '#ffffff',
-    hasTufts: true,
+    // Sky Clouds: fluffy white-ice clouds over pastel storybook castle bricks
+    cap: ['#ffffff', '#f0f8ff', '#e3f2fd', '#f8fbff'],
+    capDark: '#9bc4e2',
+    body: ['#a7c7f7', '#f2b8d4', '#fce29f', '#b5e3c8', '#c6b8f5'],
+    mortar: '#7c94bd',
+    border: '#687ea8',
+    upperTint: '#d6e3f5',
+    capStyle: 'cloud',
   },
   5: {
-    // Lava Cave: ember crust over dark charcoal basalt with glowing mortar
-    cap: ['#f97316', '#ef4444', '#fb923c', '#facc15'],
-    body: ['#44403c', '#292524', '#57534e', '#3f3f46', '#1c1917'],
-    mortar: '#ea580c',
-    accent: '#fde047',
-    hasTufts: false,
+    // Lava Cave: warm apricot-ember rim over dusty violet-charcoal volcanic basalt
+    cap: ['#f79256', '#ed723b', '#fbad6e', '#e05a2b'],
+    capDark: '#9c3616',
+    body: ['#786a7a', '#665969', '#87788a', '#594d5c', '#706273'],
+    mortar: '#433447',
+    border: '#36273a',
+    upperTint: '#a696ad',
+    capStyle: 'lava',
   },
   6: {
-    // Royal Castle: crisp marble/gold cap over slate & royal purple stone bricks
-    cap: ['#f8fafc', '#fef08a', '#e2e8f0', '#facc15'],
-    body: ['#64748b', '#475569', '#7c3aed', '#5b21b6', '#334155'],
-    mortar: '#1e1b4b',
-    accent: '#fef08a',
-    hasTufts: false,
+    // Royal Castle: ivory marble & butter-gold battlements over pastel lavender stone
+    cap: ['#fcf6e8', '#f5dd86', '#f2ead8', '#edd070'],
+    capDark: '#b89a4d',
+    body: ['#b4a5cc', '#a292bd', '#c4b6d9', '#9483b0', '#baa9d1'],
+    mortar: '#6c5c87',
+    border: '#5a4b73',
+    upperTint: '#c6bed9',
+    capStyle: 'castle',
   },
 };
 
@@ -784,6 +798,29 @@ function pseudoRand(seed: number): number {
 
 const bodyTexCache = new Map<string, THREE.CanvasTexture>();
 const capTexCache = new Map<string, THREE.CanvasTexture>();
+let caveBgTexCache: THREE.CanvasTexture | null = null;
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const rad = Math.min(r, w * 0.4, h * 0.4);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
 
 function getLegoBrickBodyTexture(
   world: number,
@@ -793,7 +830,7 @@ function getLegoBrickBodyTexture(
   const cached = bodyTexCache.get(key);
   if (cached) return cached;
 
-  const size = 256;
+  const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -804,40 +841,40 @@ function getLegoBrickBodyTexture(
     let colors = pal.body;
     let mortar = pal.mortar;
     if (kind === 'wall') {
-      colors = ['#475569', '#334155', '#64748b', '#3f4f63', '#2d3b4e'];
-      mortar = '#0f172a';
+      // Crisp Mario-Run-inspired icy slate-blue LEGO cavern masonry
+      colors = ['#647d99', '#566f8a', '#748da8', '#4c637d', '#6b84a0'];
+      mortar = '#2c3d52';
     } else if (kind === 'spring') {
-      colors = ['#facc15', '#eab308', '#f59e0b', '#fde047'];
-      mortar = '#713f12';
+      colors = ['#facc15', '#f5bd1f', '#fde047', '#eab308'];
+      mortar = '#9a6b0c';
     } else if (kind === 'moving-x' || kind === 'moving-y') {
-      colors = ['#0284c7', '#0ea5e9', '#38bdf8', '#0369a1'];
-      mortar = '#0c4a6e';
+      colors = ['#38bdf8', '#22a7e5', '#5cc8fa', '#0ea5e9'];
+      mortar = '#0e628c';
     } else if (kind === 'crumble') {
-      colors = ['#a16207', '#92400e', '#78350f', '#b45309'];
-      mortar = '#291506';
+      colors = ['#c78b4e', '#b5783d', '#d49a5d', '#a66b35'];
+      mortar = '#593617';
     } else if (kind === 'pipe-base') {
-      colors = ['#eab308', '#ca8a04', '#d97706', '#facc15'];
-      mortar = '#451a03';
+      colors = ['#f7d358', '#ecc240', '#fae078', '#e0b332'];
+      mortar = '#8c6712';
     }
 
-    // Fill dark mortar seams
+    // Soft palette-matched mortar base
     ctx.fillStyle = mortar;
     ctx.fillRect(0, 0, size, size);
 
-    // Draw 8 rows × 4 columns (staggered) + occasional split mini-bricks = ~40-50 crisp LEGO bricks per tile!
+    // 8 rows × 4 staggered brick slots, with ~50% subdivided into smaller 1×1 LEGO bricks
     const rows = 8;
     const cols = 4;
     const rowH = size / rows;
     const colW = size / cols;
-    const gap = 3;
+    const gap = 4.5;
 
     for (let r = 0; r < rows; r++) {
       const y = r * rowH;
       const offset = r % 2 === 1 ? -colW * 0.5 : 0;
       for (let c = -1; c <= cols; c++) {
         const baseX = c * colW + offset;
-        // Split ~45% of slots into two smaller 1×1-style LEGO bricks for rich detail
-        const split = pseudoRand(r * 17 + c * 31 + world * 7) > 0.55;
+        const split = pseudoRand(r * 17 + c * 31 + world * 7) > 0.52;
         const subCount = split ? 2 : 1;
         const subW = colW / subCount;
 
@@ -851,70 +888,81 @@ function getLegoBrickBodyTexture(
           );
           const colHex = colors[pick % colors.length];
 
-          // Base plastic brick face
+          // Softly rounded molded LEGO plastic brick
+          drawRoundedRect(ctx, x, yy, w, h, 5);
           ctx.fillStyle = colHex;
-          ctx.fillRect(x, yy, w, h);
+          ctx.fill();
 
-          // Crisp top & left specular bevel highlight
-          ctx.fillStyle = 'rgba(255,255,255,0.22)';
-          ctx.fillRect(x, yy, w, 4);
-          ctx.fillRect(x, yy, 3, h);
+          // Subtle plastic top-to-bottom sheen gradient
+          const grad = ctx.createLinearGradient(x, yy, x, yy + h);
+          grad.addColorStop(0, 'rgba(255,255,255,0.24)');
+          grad.addColorStop(0.28, 'rgba(255,255,255,0.04)');
+          grad.addColorStop(0.75, 'rgba(0,0,0,0.03)');
+          grad.addColorStop(1, 'rgba(0,0,0,0.20)');
+          ctx.fillStyle = grad;
+          ctx.fill();
 
-          // Crisp bottom & right plastic shadow bevel
-          ctx.fillStyle = 'rgba(0,0,0,0.24)';
-          ctx.fillRect(x, yy + h - 4, w, 4);
-          ctx.fillRect(x + w - 3, yy, 3, h);
+          // Crisp soft inner rim highlight
+          ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
 
-          // Tiny subtle LEGO pin/rivet dot on some bricks
-          if (pseudoRand(r * 23 + c * 7 + s * 5) > 0.62) {
-            ctx.fillStyle = 'rgba(255,255,255,0.14)';
+          // Subtle embossed LEGO stud ring on ~40% of bricks
+          if (pseudoRand(r * 23 + c * 7 + s * 5) > 0.6) {
+            const cx = x + w * 0.5;
+            const cy = yy + h * 0.5;
+            ctx.fillStyle = 'rgba(0,0,0,0.08)';
             ctx.beginPath();
-            ctx.arc(x + w * 0.5, yy + h * 0.5, 4.2, 0, Math.PI * 2);
+            ctx.arc(cx + 1.5, cy + 2, 9, 0, Math.PI * 2);
             ctx.fill();
-            ctx.fillStyle = 'rgba(0,0,0,0.14)';
+            ctx.fillStyle = 'rgba(255,255,255,0.12)';
             ctx.beginPath();
-            ctx.arc(x + w * 0.5 + 1, yy + h * 0.5 + 1, 3.2, 0, Math.PI * 2);
+            ctx.arc(cx, cy, 8.5, 0, Math.PI * 2);
             ctx.fill();
           }
         }
       }
     }
 
-    // Extra visual signifiers per special platform type
+    // Subtle special-platform signifiers
     if (kind === 'crumble') {
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(69, 36, 12, 0.65)';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(40, 0);
-      ctx.lineTo(68, 52);
-      ctx.lineTo(54, 108);
-      ctx.lineTo(84, 170);
-      ctx.lineTo(64, 256);
-      ctx.moveTo(190, 0);
-      ctx.lineTo(168, 70);
-      ctx.lineTo(205, 145);
-      ctx.lineTo(175, 256);
+      ctx.moveTo(85, 0);
+      ctx.lineTo(132, 96);
+      ctx.lineTo(106, 210);
+      ctx.lineTo(162, 340);
+      ctx.lineTo(124, 512);
+      ctx.moveTo(380, 0);
+      ctx.lineTo(340, 140);
+      ctx.lineTo(405, 290);
+      ctx.lineTo(352, 512);
       ctx.stroke();
     } else if (kind === 'wall') {
-      // Subtle icy-blue crystal flecks matching the cave reference look
-      for (let i = 0; i < 10; i++) {
+      // Faceted crystalline ice/mineral glints inside the cave wall
+      for (let i = 0; i < 12; i++) {
         const cx = pseudoRand(i * 17 + 3) * size;
         const cy = pseudoRand(i * 29 + 9) * size;
-        ctx.fillStyle = 'rgba(186, 230, 253, 0.25)';
+        const r = 10 + pseudoRand(i * 11) * 14;
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
         ctx.beginPath();
-        ctx.moveTo(cx, cy - 6);
-        ctx.lineTo(cx + 6, cy + 2);
-        ctx.lineTo(cx - 2, cy + 8);
+        ctx.moveTo(cx, cy - r);
+        ctx.lineTo(cx + r * 0.75, cy);
+        ctx.lineTo(cx, cy + r * 0.85);
+        ctx.lineTo(cx - r * 0.7, cy + r * 0.1);
         ctx.closePath();
         ctx.fill();
       }
     } else if (kind === 'spring') {
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.35)';
-      for (let i = -size; i < size * 2; i += 64) {
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
+      for (let i = -size; i < size * 2; i += 128) {
         ctx.beginPath();
         ctx.moveTo(i, 0);
-        ctx.lineTo(i + 26, 0);
-        ctx.lineTo(i + 26 - size, size);
+        ctx.lineTo(i + 48, 0);
+        ctx.lineTo(i + 48 - size, size);
         ctx.lineTo(i - size, size);
         ctx.closePath();
         ctx.fill();
@@ -939,8 +987,8 @@ function getLegoTopCapTexture(
   const cached = capTexCache.get(key);
   if (cached) return cached;
 
-  const w = 256;
-  const h = 64;
+  const w = 512;
+  const h = 128;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -950,55 +998,100 @@ function getLegoTopCapTexture(
     ctx.clearRect(0, 0, w, h);
     const pal = WORLD_BRICK_PALETTES[world] ?? WORLD_BRICK_PALETTES[1];
     let colors = pal.cap;
-    let hasTufts = pal.hasTufts;
+    let capDark = pal.capDark;
+    let style: WorldBrickPalette['capStyle'] | 'flat' = pal.capStyle;
+
     if (kind === 'wall') {
-      colors = ['#94a3b8', '#cbd5e1', '#64748b'];
-      hasTufts = false;
+      colors = ['#94b4d1', '#b0cce3', '#7ea0bf'];
+      capDark = '#4a647d';
+      style = 'flat';
     } else if (kind === 'spring') {
-      colors = ['#ef4444', '#f87171', '#dc2626'];
-      hasTufts = false;
+      colors = ['#f87171', '#ef4444', '#fca5a5'];
+      capDark = '#b91c1c';
+      style = 'flat';
     } else if (kind === 'moving-x' || kind === 'moving-y') {
-      colors = ['#e0f2fe', '#bae6fd', '#7dd3fc'];
-      hasTufts = false;
+      colors = ['#e0f2fe', '#bae6fd', '#f0f9ff'];
+      capDark = '#0284c7';
+      style = 'flat';
     } else if (kind === 'crumble') {
-      colors = ['#d97706', '#b45309', '#f59e0b'];
-      hasTufts = false;
+      colors = ['#e0a15e', '#cc8b47', '#eab172'];
+      capDark = '#7c4a1a';
+      style = 'flat';
     } else if (kind === 'pipe-base') {
       colors = ['#fde047', '#facc15', '#fef08a'];
-      hasTufts = false;
+      capDark = '#a16207';
+      style = 'flat';
     }
 
-    // Small crisp top LEGO cap bricks with little round stud domes above
     const count = 8;
     const brickW = w / count;
-    const topBarY = 12;
-    const topBarH = 28;
+    const topBarY = 22;
+    const topBarH = 44;
 
+    // 1) Soft cast ambient shadow under the cap onto the brick cliff below
+    const shadowGrad = ctx.createLinearGradient(0, topBarY + topBarH - 4, 0, h - 8);
+    shadowGrad.addColorStop(0, 'rgba(15, 23, 42, 0.34)');
+    shadowGrad.addColorStop(0.55, 'rgba(15, 23, 42, 0.14)');
+    shadowGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = shadowGrad;
+    ctx.fillRect(0, topBarY + topBarH - 4, w, h - (topBarY + topBarH));
+
+    // 2) Draw 8 sculpted LEGO top cap bricks with cute rounded top studs + world overhang
     for (let i = 0; i < count; i++) {
       const x = i * brickW;
       const cHex = colors[i % colors.length];
 
-      // Little LEGO stud bump rising from top edge
+      // Cute LEGO stud bump on top
+      drawRoundedRect(ctx, x + 16, 6, brickW - 32, 18, 5);
       ctx.fillStyle = cHex;
-      ctx.fillRect(x + 7, 3, brickW - 14, 10);
+      ctx.fill();
       ctx.fillStyle = 'rgba(255,255,255,0.45)';
-      ctx.fillRect(x + 7, 3, brickW - 14, 3);
+      ctx.fillRect(x + 20, 8, brickW - 40, 5);
 
-      // Main cap brick
+      // Main sculpted cap plate
+      drawRoundedRect(ctx, x + 2, topBarY, brickW - 4, topBarH, 8);
       ctx.fillStyle = cHex;
-      ctx.fillRect(x + 1, topBarY, brickW - 2, topBarH);
-      ctx.fillStyle = 'rgba(255,255,255,0.32)';
-      ctx.fillRect(x + 1, topBarY, brickW - 2, 5);
-      ctx.fillStyle = 'rgba(0,0,0,0.22)';
-      ctx.fillRect(x + 1, topBarY + topBarH - 5, brickW - 2, 5);
+      ctx.fill();
 
-      // Hanging grass / cloud / moss LEGO teeth overhang!
-      if (hasTufts) {
-        const dropH = i % 2 === 0 ? 18 : 11;
+      // Sunlit top gloss & soft underside rim
+      const sheen = ctx.createLinearGradient(0, topBarY, 0, topBarY + topBarH);
+      sheen.addColorStop(0, 'rgba(255,255,255,0.38)');
+      sheen.addColorStop(0.45, 'rgba(255,255,255,0.0)');
+      sheen.addColorStop(1, 'rgba(0,0,0,0.16)');
+      ctx.fillStyle = sheen;
+      ctx.fill();
+
+      // World-specific overhanging LEGO detail
+      if (style === 'grass' || style === 'moss') {
+        const dropH = i % 2 === 0 ? 30 : 18;
+        drawRoundedRect(ctx, x + 6, topBarY + topBarH - 12, brickW - 12, dropH + 12, 10);
         ctx.fillStyle = cHex;
-        ctx.fillRect(x + 2, topBarY + topBarH - 2, brickW - 4, dropH);
-        ctx.fillStyle = 'rgba(0,0,0,0.18)';
-        ctx.fillRect(x + 2, topBarY + topBarH - 2 + dropH - 4, brickW - 4, 4);
+        ctx.fill();
+        ctx.fillStyle = capDark;
+        ctx.globalAlpha = 0.25;
+        drawRoundedRect(ctx, x + 8, topBarY + topBarH + dropH - 10, brickW - 16, 9, 4);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      } else if (style === 'cloud') {
+        const puffR = i % 2 === 0 ? 24 : 18;
+        ctx.fillStyle = cHex;
+        ctx.beginPath();
+        ctx.arc(x + brickW * 0.5, topBarY + topBarH - 4, puffR, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (style === 'sand') {
+        const waveH = i % 2 === 0 ? 18 : 11;
+        drawRoundedRect(ctx, x + 4, topBarY + topBarH - 10, brickW - 8, waveH + 10, 12);
+        ctx.fillStyle = cHex;
+        ctx.fill();
+      } else if (style === 'lava') {
+        const dripH = i % 3 === 0 ? 28 : 12;
+        drawRoundedRect(ctx, x + 12, topBarY + topBarH - 8, brickW - 24, dripH + 8, 9);
+        ctx.fillStyle = '#fb923c';
+        ctx.fill();
+      } else if (style === 'castle') {
+        // Subtle gold fillet trim under the marble parapet
+        ctx.fillStyle = capDark;
+        ctx.fillRect(x + 2, topBarY + topBarH - 6, brickW - 4, 6);
       }
     }
   }
@@ -1012,11 +1105,60 @@ function getLegoTopCapTexture(
   return tex;
 }
 
+/** Rich dark crystalline cavern backdrop texture for Mario Run cave wall-jump shafts. */
+export function getCaveBackdropTexture(): THREE.CanvasTexture {
+  if (caveBgTexCache) return caveBgTexCache;
+
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const bg = ctx.createLinearGradient(0, 0, size, 0);
+    bg.addColorStop(0, '#0b1829');
+    bg.addColorStop(0.25, '#132742');
+    bg.addColorStop(0.5, '#183254');
+    bg.addColorStop(0.75, '#132742');
+    bg.addColorStop(1, '#0b1829');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle vertical carved stone strata
+    for (let i = 0; i < 10; i++) {
+      const sx = (i / 10) * size + pseudoRand(i * 13) * 20;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(56, 189, 248, 0.04)' : 'rgba(2, 6, 23, 0.22)';
+      ctx.fillRect(sx, 0, 26 + pseudoRand(i * 7) * 28, size);
+    }
+
+    // Soft glowing cavern sparkles
+    for (let i = 0; i < 24; i++) {
+      const x = pseudoRand(i * 19 + 5) * size;
+      const y = pseudoRand(i * 37 + 11) * size;
+      const r = 2 + pseudoRand(i * 7) * 3.5;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3.5);
+      g.addColorStop(0, 'rgba(186, 230, 253, 0.65)');
+      g.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  caveBgTexCache = tex;
+  return tex;
+}
+
 /**
- * Reworked 2D-plane LEGO brick platform (mix of 2D layered facades and crisp 3D depth!).
- * Many small world-themed bricks with overhanging grass/sand/cloud/lava LEGO caps.
- * Upper-tier platforms render slightly darkened & recessed in Z so the player clearly jumps
- * in front of them like in Super Mario Run / New Super Mario Bros.
+ * Reworked 2D-plane LEGO brick platform harmonized with the storybook world backgrounds.
+ * - Solid main & upper platforms extend down as grounded terrain cliffs (`visualHeight > h`),
+ *   so stepped multi-tier hills mesh seamlessly like Super Mario Run!
+ * - Floating platforms (spring, moving, crumble) stay compact with a crisp LEGO bottom trim.
  */
 export function createLayeredPlatform2D(
   w: number,
@@ -1025,74 +1167,61 @@ export function createLayeredPlatform2D(
   kind: 'solid' | 'spring' | 'moving-x' | 'moving-y' | 'crumble' | 'pipe-base' | 'wall' = 'solid',
   isUpperTier = false,
   baseRenderOrder = 0,
+  visualHeight = h,
+  anchorMode: 'down' | 'up' = 'down',
 ): THREE.Group {
   const group = new THREE.Group();
+  const pal = WORLD_BRICK_PALETTES[world] ?? WORLD_BRICK_PALETTES[1];
 
-  // Upper-tier platforms get a subtle recessed stone skirt descending slightly behind the lane
-  // so they read as elevated hills/walls behind the runner rather than thin floating bars!
-  if (isUpperTier && kind === 'solid') {
-    const skirtH = 2.6;
-    const skirtTex = getLegoBrickBodyTexture(world, kind).clone();
-    skirtTex.needsUpdate = true;
-    skirtTex.repeat.set(Math.max(1, w / 2.2), skirtH / 2.2);
-    const skirtMat = new THREE.MeshBasicMaterial({
-      map: skirtTex,
-      color: '#64748b',
-      transparent: true,
-      opacity: 0.78,
-      depthWrite: false,
-    });
-    const skirt = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.16, skirtH), skirtMat);
-    skirt.position.set(0, -h / 2 - skirtH / 2, -0.018);
-    skirt.renderOrder = baseRenderOrder;
-    group.add(skirt);
-  }
+  // Center of the visual mesh shifts downward for grounded hills or upward for cavern ceilings
+  const extra = Math.max(0, visualHeight - h);
+  const bodyCenterY = anchorMode === 'up' ? extra / 2 : -extra / 2;
 
-  // Subtle thin 2.5D border frame / bevel backing (NOT a deep chunky 3D slab)
-  const rimThickness = 0.08;
+  // Soft palette-matched border frame (never harsh black!)
+  const rimThickness = 0.09;
   const edgeMat = new THREE.MeshBasicMaterial({
-    color: kind === 'wall' ? '#1e293b' : isUpperTier ? '#334155' : '#0f172a',
+    color: kind === 'wall' ? '#24354a' : pal.border,
   });
   const backOutline = new THREE.Mesh(
-    new THREE.PlaneGeometry(w + rimThickness, h + rimThickness),
+    new THREE.PlaneGeometry(w + rimThickness, visualHeight + rimThickness),
     edgeMat,
   );
-  backOutline.position.z = -0.008;
+  backOutline.position.set(0, bodyCenterY, -0.008);
   backOutline.renderOrder = baseRenderOrder + 1;
   group.add(backOutline);
 
-  // Clone repeating texture wrapper per platform so UVs stay crisp uniform LEGO scale
+  // Main 2D LEGO brick mosaic plane
   const bodyTex = getLegoBrickBodyTexture(world, kind).clone();
   bodyTex.needsUpdate = true;
-  bodyTex.repeat.set(Math.max(1, w / 2.2), Math.max(0.5, h / 2.2));
+  bodyTex.repeat.set(Math.max(1, w / 2.6), Math.max(0.5, visualHeight / 2.6));
 
   const bodyMat = new THREE.MeshBasicMaterial({
     map: bodyTex,
-    color: isUpperTier ? '#cbd5e1' : '#ffffff',
+    color: isUpperTier ? pal.upperTint : '#ffffff',
   });
-
-  // Main flat 2D LEGO brick plane facing +Z
-  const frontPlane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), bodyMat);
-  frontPlane.position.z = 0;
+  const frontPlane = new THREE.Mesh(new THREE.PlaneGeometry(w, visualHeight), bodyMat);
+  frontPlane.position.set(0, bodyCenterY, 0);
   frontPlane.renderOrder = baseRenderOrder + 2;
   group.add(frontPlane);
 
-  // Overhanging world-themed grass / sand / snow / lava / cap LEGO trim plane at top edge
-  const capTex = getLegoTopCapTexture(world, kind).clone();
-  capTex.needsUpdate = true;
-  capTex.repeat.set(Math.max(1, w / 2.2), 1);
+  // Overhanging world-themed cap at top edge (skip on overhead cavern ceilings!)
+  if (anchorMode === 'down') {
+    const capTex = getLegoTopCapTexture(world, kind).clone();
+    capTex.needsUpdate = true;
+    capTex.repeat.set(Math.max(1, w / 2.6), 1);
 
-  const capH = 0.52;
-  const capMat = new THREE.MeshBasicMaterial({
-    map: capTex,
-    transparent: true,
-    alphaTest: 0.2,
-    color: isUpperTier ? '#e2e8f0' : '#ffffff',
-  });
-  const capPlane = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.06, capH), capMat);
-  capPlane.position.set(0, h / 2 - capH * 0.24, 0.012);
-  capPlane.renderOrder = baseRenderOrder + 3;
-  group.add(capPlane);
+    const capH = 0.72;
+    const capMat = new THREE.MeshBasicMaterial({
+      map: capTex,
+      transparent: true,
+      depthWrite: false,
+      color: isUpperTier ? '#dce6f2' : '#ffffff',
+    });
+    const capPlane = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.1, capH), capMat);
+    capPlane.position.set(0, h / 2 - capH * 0.28, 0.012);
+    capPlane.renderOrder = baseRenderOrder + 3;
+    group.add(capPlane);
+  }
 
   return group;
 }
