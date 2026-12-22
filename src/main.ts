@@ -39,6 +39,7 @@ let screen: GameScreen = 'title';
 let activeLevel: LevelSpec = getLevel(save.unlockedLevelIds[0] ?? 'w1-l1');
 let levelPuzzleTypes: [PuzzleType, PuzzleType, PuzzleType] = activeLevel.puzzleTypes;
 let stretchIdx: 0 | 1 | 2 = 0;
+let activeStretch = activeLevel.stretches[0];
 let runnerState: RunnerState | null = null;
 let runnerHud: RunnerHudHandles | null = null;
 let levelEarnedStuds = 0;
@@ -268,7 +269,18 @@ function startStretch(idx: 0 | 1 | 2): void {
   jumpHeld = false;
   jumpQueued = false;
 
-  const stretch = activeLevel.stretches[idx];
+  const rawStretch = activeLevel.stretches[idx];
+  const powerKinds = ['invincibility', 'lasers', 'infinite-jumps'] as const;
+  const stretch = rawStretch.powerUps
+    ? {
+        ...rawStretch,
+        powerUps: rawStretch.powerUps.map((pu) => ({
+          ...pu,
+          kind: powerKinds[Math.floor(Math.random() * powerKinds.length)],
+        })),
+      }
+    : rawStretch;
+  activeStretch = stretch;
   runnerState = createRunnerState(stretch, heartsRemaining);
   scenes.loadRunnerStretch(stretch);
   scenes.setMode('runner');
@@ -485,7 +497,7 @@ function loop(ts: number): void {
     if (transitioning) {
       pipeDiveTimer = Math.min(1, pipeDiveTimer + dt * 2.6);
     } else {
-      const stretch = activeLevel.stretches[stretchIdx];
+      const stretch = activeStretch;
       const events = stepRunner(runnerState, stretch, dt, {
         jumpHeld,
         jumpJustPressed: jumpQueued,
@@ -501,6 +513,23 @@ function loop(ts: number): void {
           } else {
             scenes.runnerScene.burst(ev.x, ev.y, '#facc15', 7);
           }
+        } else if (ev.type === 'powerup') {
+          const color =
+            ev.kind === 'invincibility'
+              ? '#fde047'
+              : ev.kind === 'lasers'
+                ? '#f87171'
+                : '#38bdf8';
+          scenes.runnerScene.burst(ev.x, ev.y, color, 14);
+          scenes.runnerScene.shake(0.18, 0.14);
+        } else if (ev.type === 'laser-hit' || ev.type === 'star-smash') {
+          levelEarnedStuds += ev.value;
+          saveState({ ...save, studs: save.studs + ev.value });
+          scenes.runnerScene.stompEffect(
+            ev.x,
+            ev.y,
+            ev.type === 'laser-hit' ? '#ef4444' : '#facc15',
+          );
         } else if (ev.type === 'slime-bop') {
           levelEarnedStuds += ev.value;
           saveState({ ...save, studs: save.studs + ev.value });
@@ -535,6 +564,11 @@ function loop(ts: number): void {
         save.studs,
         stretchIdx * 2,
         runnerState.respawnFreezeTimer,
+        {
+          invincibility: runnerState.invinciblePowerTimer,
+          lasers: runnerState.lasersPowerTimer,
+          infiniteJumps: runnerState.infiniteJumpsPowerTimer,
+        },
       );
     }
   }

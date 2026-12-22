@@ -32,6 +32,13 @@ export const PHYSICS_CONSTANTS = {
   flyingEnemyWidth: 0.86,
   flyingEnemyHeight: 0.68,
   studRadius: 0.62,
+  powerUpRadius: 0.85,
+  invincibilityDuration: 8.0,
+  lasersDuration: 10.0,
+  infiniteJumpsDuration: 9.0,
+  laserCooldown: 0.42,
+  laserSpeed: 18.0,
+  laserLifetime: 1.15,
   invulnDuration: 1.4,
   respawnCountdownDuration: 3.0,
   minRespawnRunway: 3.8,
@@ -95,6 +102,13 @@ export function createRunnerState(
     hearts: initialHearts,
     maxHearts: PHYSICS_CONSTANTS.maxHearts,
     invulnTimer: 0,
+    invinciblePowerTimer: 0,
+    lasersPowerTimer: 0,
+    infiniteJumpsPowerTimer: 0,
+    laserCooldownTimer: 0,
+    nextLaserId: 1,
+    lasers: [],
+    collectedPowerUpIds: new Set<string>(),
     respawnFreezeTimer: 0,
     runStuds: 0,
     collectedStudIds: new Set<string>(),
@@ -163,8 +177,12 @@ export function stepRunner(
     }
   }
 
-  // Update invulnerability, vault animation, & jump/wall buffers
+  // Update invulnerability, power-up timers, vault animation, & jump/wall buffers
   if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
+  if (state.invinciblePowerTimer > 0) state.invinciblePowerTimer = Math.max(0, state.invinciblePowerTimer - dt);
+  if (state.lasersPowerTimer > 0) state.lasersPowerTimer = Math.max(0, state.lasersPowerTimer - dt);
+  if (state.infiniteJumpsPowerTimer > 0) state.infiniteJumpsPowerTimer = Math.max(0, state.infiniteJumpsPowerTimer - dt);
+  if (state.laserCooldownTimer > 0) state.laserCooldownTimer = Math.max(0, state.laserCooldownTimer - dt);
   if (state.vaultTimer > 0) state.vaultTimer = Math.max(0, state.vaultTimer - dt);
   if (input.jumpJustPressed) {
     state.jumpBufferTimer = PHYSICS_CONSTANTS.jumpBufferTime;
@@ -210,9 +228,13 @@ export function stepRunner(
     state.coyoteTimer = 0;
     state.jumpBufferTimer = 0;
     events.push({ type: 'jump' });
-  } else if (input.jumpJustPressed && !state.grounded && state.airJumpsLeft > 0) {
+  } else if (
+    input.jumpJustPressed &&
+    !state.grounded &&
+    (state.infiniteJumpsPowerTimer > 0 || state.airJumpsLeft > 0)
+  ) {
     state.vy = PHYSICS_CONSTANTS.doubleJumpVelocity;
-    state.airJumpsLeft -= 1;
+    if (state.infiniteJumpsPowerTimer <= 0) state.airJumpsLeft -= 1;
     state.jumpBufferTimer = 0;
     events.push({ type: 'double-jump', x: state.x, y: state.y });
   }
@@ -359,7 +381,66 @@ export function stepRunner(
     }
   }
 
+  // Collect power-ups (invincibility, lasers, infinite-jumps)
+  for (const pu of stretch.powerUps ?? []) {
+    if (state.collectedPowerUpIds.has(pu.id)) continue;
+    const dx = pu.x - state.x;
+    const dy = pu.y - playerCenterY;
+    const r = PHYSICS_CONSTANTS.powerUpRadius;
+    if (dx * dx + dy * dy <= r * r + 0.25) {
+      state.collectedPowerUpIds.add(pu.id);
+      if (pu.kind === 'invincibility') {
+        state.invinciblePowerTimer = PHYSICS_CONSTANTS.invincibilityDuration;
+      } else if (pu.kind === 'lasers') {
+        state.lasersPowerTimer = PHYSICS_CONSTANTS.lasersDuration;
+        state.laserCooldownTimer = 0;
+      } else if (pu.kind === 'infinite-jumps') {
+        state.infiniteJumpsPowerTimer = PHYSICS_CONSTANTS.infiniteJumpsDuration;
+      }
+      events.push({ type: 'powerup', id: pu.id, kind: pu.kind, x: pu.x, y: pu.y });
+    }
+  }
+
+  // Auto-fire glowing laser bolts while lasers power-up is active
+  if (state.lasersPowerTimer > 0 && state.laserCooldownTimer <= 0) {
+    const dir = state.facing;
+    const lx = state.x + dir * 0.55;
+    const ly = state.y + state.h * 0.56;
+    state.lasers.push({
+      id: state.nextLaserId++,
+      x: lx,
+      y: ly,
+      vx: dir * PHYSICS_CONSTANTS.laserSpeed,
+      life: PHYSICS_CONSTANTS.laserLifetime,
+    });
+    state.laserCooldownTimer = PHYSICS_CONSTANTS.laserCooldown;
+    events.push({ type: 'laser-fire', x: lx, y: ly });
+  }
+
+  // Advance laser bolts & prune expired or wall-blocked bolts
+  for (let i = state.lasers.length - 1; i >= 0; i--) {
+    const l = state.lasers[i];
+    l.x += l.vx * dt;
+    l.life -= dt;
+    if (l.life <= 0) {
+      state.lasers.splice(i, 1);
+      continue;
+    }
+    let hitWall = false;
+    for (const p of stretch.platforms) {
+      if (p.kind !== 'wall') continue;
+      const ap = state.platforms[p.id];
+      if (l.x >= ap.x && l.x <= ap.x + p.w && l.y >= ap.y && l.y <= ap.y + p.h) {
+        hitWall = true;
+        break;
+      }
+    }
+    if (hitWall) state.lasers.splice(i, 1);
+  }
+
   // Update & collide with enemies:
+  // - invinciblePowerTimer: smash ANY enemy on contact (+10 studs)
+  // - lasers: blast ANY enemy hit by a laser bolt (+10 studs)
   // - small: running into them triggers a Mario Run front somersault/vault over them! Stomp = +5
   // - big: hurts on side contact, stompable from above (+10)
   // - flying: bobs up/down in mid-air, hurts on side/bottom, stompable from above (+5)
@@ -402,12 +483,39 @@ export function stepRunner(
           ? PHYSICS_CONSTANTS.flyingEnemyHeight
           : PHYSICS_CONSTANTS.slimeHeight;
 
+    // Laser bolt hit check
+    let blasted = false;
+    for (let li = state.lasers.length - 1; li >= 0; li--) {
+      const l = state.lasers[li];
+      if (
+        Math.abs(l.x - s.x) <= enemyW * 0.62 + 0.4 &&
+        l.y >= s.y - 0.25 &&
+        l.y <= s.y + enemyH + 0.25
+      ) {
+        state.lasers.splice(li, 1);
+        s.squished = true;
+        s.squishTimer = 0;
+        state.runStuds += 10;
+        events.push({ type: 'laser-hit', id: s.id, value: 10, x: s.x, y: s.y + enemyH * 0.5 });
+        blasted = true;
+        break;
+      }
+    }
+    if (blasted) continue;
+
     const dx = Math.abs(state.x - s.x);
     const hitX = dx < halfW + enemyW * 0.42;
     const enemyTop = s.y + enemyH;
     const hitY = state.y < enemyTop && state.y + state.h > s.y;
 
     if (hitX && hitY) {
+      if (state.invinciblePowerTimer > 0) {
+        s.squished = true;
+        s.squishTimer = 0;
+        state.runStuds += 10;
+        events.push({ type: 'star-smash', id: s.id, value: 10, x: s.x, y: enemyTop * 0.85 });
+        continue;
+      }
       const isStomp = state.vy < 0 && prevY >= s.y + enemyH * 0.42;
       if (isStomp) {
         s.squished = true;

@@ -50,10 +50,15 @@ export class RunnerScene {
   private readonly platformMeshes = new Map<string, THREE.Object3D>();
   private readonly platformZ = new Map<string, number>();
   private readonly studMeshes = new Map<string, THREE.Object3D>();
+  private readonly powerUpMeshes = new Map<string, THREE.Group>();
+  private readonly laserMeshes = new Map<number, THREE.Mesh>();
   private readonly slimeMeshes = new Map<string, THREE.Group>();
   private readonly particles: Particle[] = [];
   private readonly shockwaves: Shockwave[] = [];
   private readonly badges: FloatingBadge[] = [];
+  private readonly auraMesh: THREE.Mesh;
+  private readonly laserGeo = new THREE.CapsuleGeometry(0.11, 0.56, 4, 8);
+  private readonly laserMat = new THREE.MeshBasicMaterial({ color: '#ff3b30' });
   private shakeTimer = 0;
   private shakeIntensity = 0;
   private endProp: THREE.Group | null = null;
@@ -117,6 +122,18 @@ export class RunnerScene {
     // Face +X (right along the side-scroll track)
     this.minifig.group.rotation.y = Math.PI / 2;
     this.scene.add(this.minifig.group);
+
+    this.auraMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(1.12, 18, 14),
+      new THREE.MeshBasicMaterial({
+        color: '#fde047',
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+      }),
+    );
+    this.auraMesh.visible = false;
+    this.scene.add(this.auraMesh);
   }
 
   setLoadout(loadout: MinifigLoadout): void {
@@ -128,6 +145,9 @@ export class RunnerScene {
     this.platformMeshes.clear();
     this.platformZ.clear();
     this.studMeshes.clear();
+    this.powerUpMeshes.clear();
+    for (const lm of this.laserMeshes.values()) this.fxGroup.remove(lm);
+    this.laserMeshes.clear();
     this.slimeMeshes.clear();
     while (this.worldGroup.children.length > 0) {
       this.worldGroup.remove(this.worldGroup.children[0]);
@@ -321,6 +341,58 @@ export class RunnerScene {
       coin.position.set(stud.x, stud.y, 0.48);
       this.worldGroup.add(coin);
       this.studMeshes.set(stud.id, coin);
+    }
+
+    // Glowing random power-up pickups (invincibility star, laser blaster, infinite-jump wing gem)
+    for (const pu of stretch.powerUps ?? []) {
+      const pg = new THREE.Group();
+      const haloColor =
+        pu.kind === 'invincibility' ? '#fde047' : pu.kind === 'lasers' ? '#f87171' : '#38bdf8';
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.68, 0.08, 10, 24),
+        new THREE.MeshBasicMaterial({ color: haloColor, transparent: true, opacity: 0.78 }),
+      );
+      halo.name = 'pu-halo';
+      pg.add(halo);
+
+      if (pu.kind === 'invincibility') {
+        const star = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.46),
+          getPlasticMaterial('#facc15', 0.14, 0.6, '#f59e0b', 0.75),
+        );
+        pg.add(star);
+      } else if (pu.kind === 'lasers') {
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(0.66, 0.34, 0.32),
+          getPlasticMaterial('#ef4444', 0.18, 0.3, '#dc2626', 0.5),
+        );
+        const barrel = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11, 0.11, 0.34, 10),
+          getPlasticMaterial('#fef08a', 0.12, 0.5, '#facc15', 0.8),
+        );
+        barrel.rotation.z = Math.PI / 2;
+        barrel.position.x = 0.44;
+        pg.add(body, barrel);
+      } else {
+        const wingL = new THREE.Mesh(
+          new THREE.BoxGeometry(0.46, 0.2, 0.14),
+          getPlasticMaterial('#38bdf8', 0.14, 0.2, '#0ea5e9', 0.7),
+        );
+        wingL.position.set(-0.26, 0.08, 0);
+        wingL.rotation.z = 0.42;
+        const wingR = wingL.clone();
+        wingR.position.x = 0.26;
+        wingR.rotation.z = -0.42;
+        const core = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.28),
+          getPlasticMaterial('#e0f2fe', 0.1, 0.15, '#38bdf8', 0.8),
+        );
+        pg.add(wingL, wingR, core);
+      }
+
+      pg.position.set(pu.x, pu.y, 0.56);
+      this.worldGroup.add(pg);
+      this.powerUpMeshes.set(pu.id, pg);
     }
 
     // Distinct LEGO enemy types:
@@ -575,6 +647,54 @@ export class RunnerScene {
           }
         }
       }
+    }
+
+    // Power-up spin, bob & halo pulse
+    for (const pu of this.currentStretch.powerUps ?? []) {
+      const pg = this.powerUpMeshes.get(pu.id);
+      if (!pg) continue;
+      if (state.collectedPowerUpIds.has(pu.id)) {
+        pg.visible = false;
+      } else {
+        pg.visible = true;
+        pg.rotation.y = this.time * 2.4 + pu.x * 0.5;
+        pg.position.y = pu.y + Math.sin(this.time * 3.8 + pu.x) * 0.2;
+        const halo = pg.getObjectByName('pu-halo');
+        if (halo) {
+          const hs = 0.94 + Math.sin(this.time * 6.5) * 0.12;
+          halo.scale.set(hs, hs, 1);
+        }
+      }
+    }
+
+    // Active laser bolts flying forward/backward
+    const activeIds = new Set<number>();
+    for (const l of state.lasers) {
+      activeIds.add(l.id);
+      let lm = this.laserMeshes.get(l.id);
+      if (!lm) {
+        lm = new THREE.Mesh(this.laserGeo, this.laserMat);
+        lm.rotation.z = Math.PI / 2;
+        this.fxGroup.add(lm);
+        this.laserMeshes.set(l.id, lm);
+      }
+      lm.position.set(l.x, l.y, 0.58);
+    }
+    for (const [id, lm] of this.laserMeshes.entries()) {
+      if (!activeIds.has(id)) {
+        this.fxGroup.remove(lm);
+        this.laserMeshes.delete(id);
+      }
+    }
+
+    // Glowing golden shield aura around the minifig during invincibility power-up
+    if (state.invinciblePowerTimer > 0) {
+      this.auraMesh.visible = true;
+      this.auraMesh.position.set(state.x, state.y + state.h * 0.5, 0.55);
+      const pulse = 1.0 + Math.sin(this.time * 14) * 0.1;
+      this.auraMesh.scale.setScalar(pulse);
+    } else {
+      this.auraMesh.visible = false;
     }
 
     // Enemies patrol / flap wings / squish

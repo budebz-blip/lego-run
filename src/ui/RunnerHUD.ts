@@ -1,3 +1,9 @@
+export interface ActivePowerUpTimers {
+  invincibility: number;
+  lasers: number;
+  infiniteJumps: number;
+}
+
 export interface RunnerHudHandles {
   update: (
     hearts: number,
@@ -5,6 +11,7 @@ export interface RunnerHudHandles {
     studs: number,
     stageStep: number,
     countdownSec?: number,
+    powerUps?: ActivePowerUpTimers,
   ) => void;
   hideHint: () => void;
 }
@@ -21,6 +28,7 @@ export function renderRunnerHud(
         <button class="brick-btn white" id="btn-run-back" style="padding:6px 12px;min-height:44px;" aria-label="Map">←</button>
         <span class="hud-pill hearts-row" id="hud-hearts"></span>
         <span class="hud-pill"><span class="stud-dot"></span> <span id="hud-studs">0</span></span>
+        <span id="hud-powerups" style="display:flex;gap:6px;align-items:center;"></span>
       </div>
       <div class="runner-hud-right">
         <div class="progress-track" id="hud-progress" aria-label="${levelLabel}">
@@ -45,6 +53,7 @@ export function renderRunnerHud(
   const heartsEl = container.querySelector('#hud-hearts')!;
   const studsEl = container.querySelector('#hud-studs')!;
   const studsPill = studsEl.closest<HTMLElement>('.hud-pill');
+  const powerUpsEl = container.querySelector<HTMLElement>('#hud-powerups')!;
   const progressDots = [...container.querySelectorAll<HTMLElement>('[data-step]')];
   const hintEl = container.querySelector<HTMLElement>('#runner-tap-hint');
   const countdownEl = container.querySelector<HTMLElement>('#hud-countdown');
@@ -53,9 +62,17 @@ export function renderRunnerHud(
   let lastMaxHearts = -1;
   let lastStuds = -1;
   let lastStageStep = -1;
+  let lastPowerKey = '';
 
   return {
-    update(hearts: number, maxHearts: number, studs: number, stageStep: number, countdownSec = 0): void {
+    update(
+      hearts: number,
+      maxHearts: number,
+      studs: number,
+      stageStep: number,
+      countdownSec = 0,
+      powerUps?: ActivePowerUpTimers,
+    ): void {
       if (hearts !== lastHearts || maxHearts !== lastMaxHearts) {
         lastHearts = hearts;
         lastMaxHearts = maxHearts;
@@ -81,6 +98,18 @@ export function renderRunnerHud(
           dot.classList.toggle('done', idx < stageStep);
           dot.classList.toggle('active', idx === stageStep);
         });
+      }
+      const inv = powerUps ? Math.ceil(powerUps.invincibility) : 0;
+      const las = powerUps ? Math.ceil(powerUps.lasers) : 0;
+      const inf = powerUps ? Math.ceil(powerUps.infiniteJumps) : 0;
+      const powerKey = `${inv}|${las}|${inf}`;
+      if (powerKey !== lastPowerKey) {
+        lastPowerKey = powerKey;
+        const pills: string[] = [];
+        if (inv > 0) pills.push(`<span class="hud-pill" style="background:rgba(250,204,21,0.92);color:#422006;">⭐ ${inv}</span>`);
+        if (las > 0) pills.push(`<span class="hud-pill" style="background:rgba(248,113,113,0.92);color:#450a0a;">🔫 ${las}</span>`);
+        if (inf > 0) pills.push(`<span class="hud-pill" style="background:rgba(56,189,248,0.92);color:#0c4a6e;">🪽 ${inf}</span>`);
+        powerUpsEl.innerHTML = pills.join('');
       }
       if (countdownEl) {
         const display = countdownSec > 0 ? Math.ceil(countdownSec) : 0;

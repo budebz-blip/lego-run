@@ -192,6 +192,15 @@ export interface RunnerSlime {
   bobPhase?: number;
 }
 
+export type PowerUpKind = 'invincibility' | 'lasers' | 'infinite-jumps';
+
+export interface RunnerPowerUp {
+  id: string;
+  x: number;
+  y: number;
+  kind: PowerUpKind;
+}
+
 export interface RunnerStretch {
   index: 0 | 1 | 2;
   world: WorldId;
@@ -200,6 +209,7 @@ export interface RunnerStretch {
   platforms: StretchPlatform[];
   studs: RunnerStud[];
   slimes: RunnerSlime[];
+  powerUps?: RunnerPowerUp[];
   caveZones?: CaveZone[];
   isFullCave?: boolean;
   endType: 'pipe' | 'flag';
@@ -271,6 +281,14 @@ export interface ActiveSlimeState {
   squishTimer: number;
 }
 
+export interface ActiveLaserState {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  life: number;
+}
+
 export interface RunnerState {
   x: number;
   y: number;
@@ -290,6 +308,13 @@ export interface RunnerState {
   hearts: number;
   maxHearts: number;
   invulnTimer: number;
+  invinciblePowerTimer: number;
+  lasersPowerTimer: number;
+  infiniteJumpsPowerTimer: number;
+  laserCooldownTimer: number;
+  nextLaserId: number;
+  lasers: ActiveLaserState[];
+  collectedPowerUpIds: Set<string>;
   respawnFreezeTimer: number;
   runStuds: number;
   collectedStudIds: Set<string>;
@@ -308,6 +333,10 @@ export type RunnerEvent =
   | { type: 'wall-jump'; x: number; y: number; dir: 1 | -1 }
   | { type: 'spring' }
   | { type: 'stud'; id: string; value: number; x: number; y: number; kind?: StudKind }
+  | { type: 'powerup'; id: string; kind: PowerUpKind; x: number; y: number }
+  | { type: 'laser-fire'; x: number; y: number }
+  | { type: 'laser-hit'; id: string; value: number; x: number; y: number }
+  | { type: 'star-smash'; id: string; value: number; x: number; y: number }
   | { type: 'slime-bop'; id: string; value: number; x: number; y: number }
   | { type: 'vault'; id: string; x: number; y: number }
   | { type: 'hurt'; heartsLeft: number; reason: 'gap' | 'slime' }

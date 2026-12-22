@@ -3,6 +3,8 @@ import { pickLevelPuzzleTypes } from './puzzleGenerator';
 import type {
   CaveZone,
   LevelSpec,
+  PowerUpKind,
+  RunnerPowerUp,
   RunnerSlime,
   RunnerStretch,
   RunnerStud,
@@ -1007,6 +1009,35 @@ function buildStretch(
     addBlueCoin(studs, `w${world}l${levelNumber}s${stretchIndex}-bonus-blue`, endPlatX + 2.1, endPlatY + 4.0);
   }
 
+  // Place 2 random power-ups above solid platforms spaced across the stretch
+  const powerUps: RunnerPowerUp[] = [];
+  const powerKinds: PowerUpKind[] = ['invincibility', 'lasers', 'infinite-jumps'];
+  const candidates = platforms.filter(
+    (p) =>
+      p.kind === 'solid' &&
+      p.tier !== 'ceiling' &&
+      p.w >= 3.2 &&
+      p.x > 6 &&
+      p.x + p.w < endPlatX - 1.5,
+  );
+  if (candidates.length > 0) {
+    const pickCount = candidates.length >= 3 ? 2 : 1;
+    for (let i = 0; i < pickCount; i++) {
+      const idx = Math.min(
+        candidates.length - 1,
+        Math.floor(((i + 0.35 + rng() * 0.3) / pickCount) * candidates.length),
+      );
+      const plat = candidates[idx];
+      const kind = powerKinds[Math.floor(rng() * powerKinds.length)];
+      powerUps.push({
+        id: `w${world}l${levelNumber}s${stretchIndex}-pu-${i}`,
+        x: plat.x + plat.w * 0.5,
+        y: plat.y + plat.h + 1.85,
+        kind,
+      });
+    }
+  }
+
   return {
     index: stretchIndex,
     world,
@@ -1015,6 +1046,7 @@ function buildStretch(
     platforms,
     studs: sanitizeStuds(studs, platforms),
     slimes,
+    powerUps,
     caveZones: caveZones.length > 0 ? caveZones : undefined,
     isFullCave: isFullCave || undefined,
     endType: stretchIndex === 2 ? 'flag' : 'pipe',
