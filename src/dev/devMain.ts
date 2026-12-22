@@ -24,8 +24,10 @@ import {
   getPlasticMaterial,
 } from '../engine/BrickMaterials';
 import { createMinifig, type MinifigPose } from '../engine/MinifigBuilder';
+import { createDefaultSave } from '../core/storage';
 import { PuzzleRoomScene } from '../engine/PuzzleRoomScene';
 import { RunnerScene } from '../engine/RunnerScene';
+import { WorldMapScene } from '../engine/WorldMapScene';
 import { renderPuzzleOverlay } from '../ui/PuzzleOverlay';
 import { escapeHtml, renderFrenchWordHtml } from '../ui/wordMarkup';
 import '../styles/main.css';
@@ -39,6 +41,7 @@ type Selection =
   | { kind: 'part'; partId: string }
   | { kind: 'preset'; presetId: string }
   | { kind: 'room'; world: WorldId }
+  | { kind: 'worldmap' }
   | { kind: 'props' }
   | { kind: 'level'; levelId: string; stretchIndex: 0 | 1 | 2 }
   | { kind: 'puzzle'; puzzleType: PuzzleType; world: WorldId };
@@ -115,6 +118,8 @@ function selKey(s: Selection): string {
       return `preset:${s.presetId}`;
     case 'room':
       return `room:${s.world}`;
+    case 'worldmap':
+      return 'worldmap';
     case 'props':
       return 'props';
     case 'level':
@@ -254,6 +259,11 @@ function renderTree(): void {
   }
   roomsGroup.appendChild(roomsCh);
   assetsChildren.appendChild(roomsGroup);
+
+  // 3D Mario-style island overworld map
+  if (matches('carte iles islands overworld map 3d monde')) {
+    assetsChildren.appendChild(makeLeaf('🏝️ Carte 3D (Îles)', { kind: 'worldmap' }, '#38bdf8'));
+  }
 
   // 3D World Props
   if (matches('briques tuyaux slime drapeau props elements 3d')) {
@@ -612,6 +622,129 @@ function renderRoomInspector(world: WorldId): void {
     },
     'Diorama 3D temps réel',
   );
+}
+
+function renderWorldMapInspector(): void {
+  const previewSave = createDefaultSave();
+  // Show a rich preview state with worlds 1-2 completed & all 6 islands unlocked to test full navigation!
+  previewSave.completedLevelIds = ['w1-l1', 'w1-l2', 'w1-l3', 'w2-l1', 'w2-l2'];
+  let unlockAll = true;
+
+  mainEl.innerHTML = `
+    <div class="dev-header">
+      <div>
+        <h1>🏝️ Carte 3D — Archipel des Mondes</h1>
+        <p>Clique sur une île pour déplacer le personnage sur les ponts, clique encore pour entrer dans le monde.</p>
+      </div>
+      <div class="dev-toolbar">
+        <button class="dev-btn amber" id="btn-map-unlock">Toutes îles débloquées: OUI</button>
+      </div>
+    </div>
+    <div class="dev-card" id="worldmap-stage"></div>
+    <div class="dev-log" id="wm-log">Clique sur une île (M1..M6) ou glisse pour explorer la carte.</div>
+  `;
+
+  const stage = mainEl.querySelector<HTMLElement>('#worldmap-stage')!;
+  const logEl = mainEl.querySelector<HTMLElement>('#wm-log')!;
+  const log = (msg: string): void => {
+    logEl.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  };
+
+  const wrap = document.createElement('div');
+  wrap.className = 'dev-3d-wrap';
+  wrap.style.height = 'min(62vh, 520px)';
+  const canvas = document.createElement('canvas');
+  wrap.appendChild(canvas);
+  stage.appendChild(wrap);
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  const mapScene = new WorldMapScene(STARTER_LOADOUT);
+  applyStudioEnvironment(renderer, mapScene.scene);
+  mapScene.syncProgress(previewSave, unlockAll);
+  mapScene.setOnArrive((w) => log(`Arrivé sur le Monde ${w} (${WORLD_THEMES[w].name}) — clique encore pour entrer !`));
+
+  const r0 = wrap.getBoundingClientRect();
+  renderer.setSize(Math.max(320, Math.floor(r0.width)), Math.max(240, Math.floor(r0.height)), false);
+  mapScene.camera.aspect = Math.max(320, r0.width) / Math.max(240, r0.height);
+  mapScene.camera.updateProjectionMatrix();
+
+  const unlockBtn = mainEl.querySelector<HTMLButtonElement>('#btn-map-unlock')!;
+  unlockBtn.addEventListener('click', () => {
+    unlockAll = !unlockAll;
+    unlockBtn.textContent = unlockAll ? 'Toutes îles débloquées: OUI' : 'Toutes îles débloquées: NON (M1 seul)';
+    mapScene.syncProgress(previewSave, unlockAll);
+    if (!unlockAll) mapScene.snapToWorld(1);
+  });
+
+  let down = false;
+  let sx = 0;
+  let sy = 0;
+  let lx = 0;
+  let ly = 0;
+  let dragged = false;
+  canvas.addEventListener('pointerdown', (e) => {
+    down = true;
+    sx = lx = e.clientX;
+    sy = ly = e.clientY;
+    dragged = false;
+  });
+  const onMove = (e: PointerEvent): void => {
+    if (!down) return;
+    if (Math.hypot(e.clientX - sx, e.clientY - sy) > 8) {
+      dragged = true;
+      mapScene.panBy(e.clientX - lx, e.clientY - ly);
+    }
+    lx = e.clientX;
+    ly = e.clientY;
+  };
+  const onUp = (e: PointerEvent): void => {
+    if (!down) return;
+    down = false;
+    if (!dragged) {
+      const hit = mapScene.pickWorldAt(e.clientX, e.clientY, canvas.getBoundingClientRect());
+      if (hit) {
+        const res = mapScene.interactWorld(hit);
+        if (res === 'moving') log(`Déplacement vers Monde ${hit}...`);
+        else if (res === 'enter') log(`▶ Entrée déclenchée dans le Monde ${hit} (${WORLD_THEMES[hit].name}) !`);
+        else log(`🔒 Monde ${hit} verrouillé`);
+      }
+    }
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+
+  const ro = new ResizeObserver(() => {
+    const r = wrap.getBoundingClientRect();
+    const w = Math.max(200, Math.floor(r.width));
+    const h = Math.max(200, Math.floor(r.height));
+    renderer.setSize(w, h, false);
+    mapScene.camera.aspect = w / h;
+    mapScene.camera.updateProjectionMatrix();
+  });
+  ro.observe(wrap);
+
+  let rafId = 0;
+  let lastTs = performance.now();
+  const loop = (ts: number): void => {
+    const dt = Math.min((ts - lastTs) / 1000, 0.05);
+    lastTs = ts;
+    mapScene.update(dt);
+    renderer.render(mapScene.scene, mapScene.camera);
+    rafId = requestAnimationFrame(loop);
+  };
+  rafId = requestAnimationFrame(loop);
+
+  activeCleanup = () => {
+    cancelAnimationFrame(rafId);
+    ro.disconnect();
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    renderer.dispose();
+  };
 }
 
 function renderPropsShowcase(): void {
@@ -1117,6 +1250,8 @@ function renderMain(): void {
     renderPresetInspector(current.presetId);
   } else if (current.kind === 'room') {
     renderRoomInspector(current.world);
+  } else if (current.kind === 'worldmap') {
+    renderWorldMapInspector();
   } else if (current.kind === 'props') {
     renderPropsShowcase();
   } else if (current.kind === 'level') {

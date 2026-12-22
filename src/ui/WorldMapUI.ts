@@ -1,10 +1,10 @@
-import { getWorldNewGraphemes, WORLD_THEMES } from '../core/curriculum';
 import { ALL_LEVELS } from '../core/levelGenerator';
 import type { SaveState, WorldId } from '../core/types';
-import { escapeHtml } from './wordMarkup';
 
-export interface WorldMapCallbacks {
+export interface WorldMapHudCallbacks {
   onSelectLevel: (levelId: string) => void;
+  onEnterSelectedWorld: () => void;
+  onStepWorld: (delta: -1 | 1) => void;
   onOpenStudio: () => void;
   onBackTitle: () => void;
   onToggleFullscreen: () => void;
@@ -19,58 +19,42 @@ const WORLD_ICONS: Record<WorldId, string> = {
   6: '🏰',
 };
 
-export function renderWorldMap(
+/**
+ * Minimal transparent floating HUD layered over the 3D Mario-style island overworld.
+ * 100% icon-only for a 6-year-old non-reader; canvas stays fully interactive underneath!
+ */
+export function renderWorldMapHud(
   container: HTMLElement,
   save: SaveState,
-  cb: WorldMapCallbacks,
+  selectedWorld: WorldId,
+  cb: WorldMapHudCallbacks,
 ): void {
-  const worlds: WorldId[] = [1, 2, 3, 4, 5, 6];
-  const latestUnlocked = save.unlockedLevelIds[save.unlockedLevelIds.length - 1] ?? 'w1-l1';
+  const levels = ALL_LEVELS.filter((l) => l.world === selectedWorld);
+  const latestInWorld =
+    levels.find((l) => save.unlockedLevelIds.includes(l.id) && !save.completedLevelIds.includes(l.id)) ??
+    levels[levels.length - 1];
 
-  const cardsHtml = worlds
-    .map((wId) => {
-      const theme = WORLD_THEMES[wId];
-      const levels = ALL_LEVELS.filter((l) => l.world === wId);
-      // Show only the actual French grapheme sounds introduced in this world (curriculum content, not UI prose)
-      const chips = getWorldNewGraphemes(wId)
-        .slice(0, 8)
-        .map((g) => `<span class="mini-chip">${escapeHtml(g)}</span>`)
-        .join('');
+  const hasPrev = selectedWorld > 1;
+  const hasNext =
+    selectedWorld < 6 &&
+    ALL_LEVELS.some((l) => l.world === ((selectedWorld + 1) as WorldId) && save.unlockedLevelIds.includes(l.id));
 
-      const nodes = levels
-        .map((lvl) => {
-          const isUnlocked = save.unlockedLevelIds.includes(lvl.id);
-          const isDone = save.completedLevelIds.includes(lvl.id);
-          const isCurrent = lvl.id === latestUnlocked && !isDone;
-          const cls = ['level-node'];
-          if (isDone) cls.push('done');
-          else if (isCurrent) cls.push('current');
-          else if (!isUnlocked) cls.push('locked');
-
-          const icon = isDone ? '★' : isUnlocked ? `${lvl.levelNumber}` : '🔒';
-          return `<button class="${cls.join(' ')}" data-level="${lvl.id}" ${
-            isUnlocked ? '' : 'disabled'
-          } aria-label="${wId}-${lvl.levelNumber}"><span style="font-size:24px;">${icon}</span></button>`;
-        })
-        .join('');
-
-      return `
-        <section class="world-card" style="background: linear-gradient(160deg, ${theme.platformColors[0]}, ${theme.roomFloorColor});">
-          <div>
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
-              <span style="font-size:28px;">${WORLD_ICONS[wId]}</span>
-              <span style="font-size:22px;font-weight:900;text-shadow:0 2px 0 rgba(0,0,0,0.3);">${wId}</span>
-            </div>
-            <div class="world-graphemes">${chips}</div>
-          </div>
-          <div class="level-nodes">${nodes}</div>
-        </section>
-      `;
+  const levelPipsHtml = levels
+    .map((lvl) => {
+      const unlocked = save.unlockedLevelIds.includes(lvl.id);
+      const done = save.completedLevelIds.includes(lvl.id);
+      const isNext = lvl.id === latestInWorld?.id && !done;
+      const cls = ['map-pip'];
+      if (done) cls.push('done');
+      else if (isNext) cls.push('current');
+      else if (!unlocked) cls.push('locked');
+      const icon = done ? '★' : unlocked ? `${lvl.levelNumber}` : '🔒';
+      return `<button class="${cls.join(' ')}" data-level="${lvl.id}" ${unlocked ? '' : 'disabled'}>${icon}</button>`;
     })
     .join('');
 
   container.innerHTML = `
-    <div class="map-screen">
+    <div class="map-hud-overlay">
       <div class="map-topbar">
         <div class="map-topbar-group">
           <button class="brick-btn white" id="btn-map-home" style="padding:8px 14px;" aria-label="Home">←</button>
@@ -81,13 +65,25 @@ export function renderWorldMap(
           <button class="brick-btn blue" id="btn-map-fs" style="font-size:20px;padding:8px 14px;" aria-label="Fullscreen">⛶</button>
         </div>
       </div>
-      <div class="map-scroll" id="map-scroll">${cardsHtml}</div>
+
+      <div class="map-dock-wrap">
+        <div class="map-dock">
+          <button class="brick-btn white map-nav-arrow" id="btn-w-prev" ${hasPrev ? '' : 'disabled'} aria-label="Previous">◀</button>
+          <span class="map-world-badge">${WORLD_ICONS[selectedWorld]} <span>${selectedWorld}</span></span>
+          <div class="map-pips">${levelPipsHtml}</div>
+          <button class="brick-btn green pulse" id="btn-w-enter" style="font-size:22px;padding:8px 22px;" aria-label="Enter">▶</button>
+          <button class="brick-btn white map-nav-arrow" id="btn-w-next" ${hasNext ? '' : 'disabled'} aria-label="Next">▶</button>
+        </div>
+      </div>
     </div>
   `;
 
   container.querySelector('#btn-map-home')?.addEventListener('click', cb.onBackTitle);
   container.querySelector('#btn-map-studio')?.addEventListener('click', cb.onOpenStudio);
   container.querySelector('#btn-map-fs')?.addEventListener('click', cb.onToggleFullscreen);
+  container.querySelector('#btn-w-prev')?.addEventListener('click', () => cb.onStepWorld(-1));
+  container.querySelector('#btn-w-next')?.addEventListener('click', () => cb.onStepWorld(1));
+  container.querySelector('#btn-w-enter')?.addEventListener('click', cb.onEnterSelectedWorld);
 
   container.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -95,7 +91,4 @@ export function renderWorldMap(
       if (id) cb.onSelectLevel(id);
     });
   });
-
-  const currentBtn = container.querySelector('.level-node.current');
-  currentBtn?.closest('.world-card')?.scrollIntoView({ inline: 'center', behavior: 'instant' });
 }

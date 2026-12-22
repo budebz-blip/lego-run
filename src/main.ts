@@ -1,4 +1,4 @@
-import { getLevel, getNextLevelId } from './core/levelGenerator';
+import { ALL_LEVELS, getLevel, getNextLevelId } from './core/levelGenerator';
 import { createRunnerState, PHYSICS_CONSTANTS, stepRunner } from './core/physics';
 import { generatePuzzle } from './core/puzzleGenerator';
 import {
@@ -15,6 +15,7 @@ import type {
   PartCategory,
   RunnerState,
   SaveState,
+  WorldId,
 } from './core/types';
 import { SceneManager } from './engine/SceneManager';
 import { renderLevelCompleteOverlay, renderGameOverOverlay } from './ui/LevelOverlays';
@@ -22,7 +23,7 @@ import { renderPuzzleOverlay } from './ui/PuzzleOverlay';
 import { initRotatePrompt } from './ui/RotatePrompt';
 import { renderRunnerHud, type RunnerHudHandles } from './ui/RunnerHUD';
 import { renderStudioUI } from './ui/StudioUI';
-import { renderWorldMap } from './ui/WorldMapUI';
+import { renderWorldMapHud } from './ui/WorldMapUI';
 import './styles/main.css';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -94,19 +95,61 @@ function showTitle(): void {
   uiRoot.querySelector('#btn-fs')?.addEventListener('click', requestLandscapeFullscreen);
 }
 
+function getDefaultLevelForWorld(world: WorldId): string {
+  const levels = ALL_LEVELS.filter((l) => l.world === world);
+  const nextUnfinished = levels.find(
+    (l) => save.unlockedLevelIds.includes(l.id) && !save.completedLevelIds.includes(l.id),
+  );
+  if (nextUnfinished) return nextUnfinished.id;
+  const lastUnlocked = [...levels].reverse().find((l) => save.unlockedLevelIds.includes(l.id));
+  return lastUnlocked?.id ?? levels[0].id;
+}
+
+function getFrontierWorld(): WorldId {
+  const latestId = save.unlockedLevelIds[save.unlockedLevelIds.length - 1] ?? 'w1-l1';
+  return getLevel(latestId).world;
+}
+
+function refreshMapHud(): void {
+  if (screen !== 'map') return;
+  renderWorldMapHud(uiRoot, save, scenes.worldMapScene.getSelectedWorld(), {
+    onSelectLevel: (levelId) => enterLevelWithTransition(levelId),
+    onEnterSelectedWorld: () => {
+      const w = scenes.worldMapScene.getSelectedWorld();
+      enterLevelWithTransition(getDefaultLevelForWorld(w));
+    },
+    onStepWorld: (delta) => {
+      const next = (scenes.worldMapScene.getSelectedWorld() + delta) as WorldId;
+      if (next >= 1 && next <= 6) {
+        scenes.worldMapScene.interactWorld(next);
+      }
+    },
+    onOpenStudio: showStudio,
+    onBackTitle: showTitle,
+    onToggleFullscreen: requestLandscapeFullscreen,
+  });
+}
+
+function enterLevelWithTransition(levelId: string): void {
+  if (transitioning) return;
+  transitioning = true;
+  void scenes.playIrisTransition(() => {
+    transitioning = false;
+    startLevel(levelId);
+  });
+}
+
 function showMap(): void {
   screen = 'map';
   transitioning = false;
   pipeDiveTimer = 0;
   runnerState = null;
   runnerHud = null;
-  scenes.setMode('title');
-  renderWorldMap(uiRoot, save, {
-    onSelectLevel: (levelId) => startLevel(levelId),
-    onOpenStudio: showStudio,
-    onBackTitle: showTitle,
-    onToggleFullscreen: requestLandscapeFullscreen,
-  });
+  scenes.worldMapScene.syncProgress(save);
+  scenes.worldMapScene.snapToWorld(getFrontierWorld());
+  scenes.worldMapScene.setOnArrive(() => refreshMapHud());
+  scenes.setMode('map');
+  refreshMapHud();
 }
 
 function showStudio(): void {
@@ -275,36 +318,81 @@ function showGameOver(): void {
   );
 }
 
-// Jump inputs (touch anywhere on canvas + spacebar / ArrowUp for desktop preview)
+let studioDragActive = false;
+let studioLastX = 0;
+let mapPointerDown = false;
+let mapStartX = 0;
+let mapStartY = 0;
+let mapLastX = 0;
+let mapLastY = 0;
+let mapDragged = false;
+
+// Jump, Studio spin, and 3D Overworld Map click-to-move / click-again-to-enter!
 canvas.addEventListener('pointerdown', (e) => {
   if (screen === 'runner' && !transitioning) {
     if (runnerState && runnerState.respawnFreezeTimer > 0) return;
     jumpHeld = true;
     jumpQueued = true;
     runnerHud?.hideHint();
+  } else if (screen === 'map' && !transitioning) {
+    mapPointerDown = true;
+    mapStartX = e.clientX;
+    mapStartY = e.clientY;
+    mapLastX = e.clientX;
+    mapLastY = e.clientY;
+    mapDragged = false;
   } else if (screen === 'studio' || screen === 'title') {
     studioDragActive = true;
     studioLastX = e.clientX;
   }
 });
 
-let studioDragActive = false;
-let studioLastX = 0;
-
 window.addEventListener('pointermove', (e) => {
   if (studioDragActive && (screen === 'studio' || screen === 'title')) {
     scenes.studioScene.rotateBy(e.clientX - studioLastX);
     studioLastX = e.clientX;
+  } else if (mapPointerDown && screen === 'map') {
+    const dx = e.clientX - mapLastX;
+    const dy = e.clientY - mapLastY;
+    if (Math.hypot(e.clientX - mapStartX, e.clientY - mapStartY) > 10) {
+      mapDragged = true;
+      scenes.worldMapScene.panBy(dx, dy);
+    }
+    mapLastX = e.clientX;
+    mapLastY = e.clientY;
   }
 });
 
-window.addEventListener('pointerup', () => {
+window.addEventListener('pointerup', (e) => {
   jumpHeld = false;
   studioDragActive = false;
+  if (mapPointerDown && screen === 'map') {
+    const wasDrag = mapDragged;
+    mapPointerDown = false;
+    if (!wasDrag && !transitioning) {
+      const hitWorld = scenes.worldMapScene.pickWorldAt(
+        e.clientX,
+        e.clientY,
+        canvas.getBoundingClientRect(),
+      );
+      if (hitWorld) {
+        const result = scenes.worldMapScene.interactWorld(hitWorld);
+        if (result === 'enter') {
+          const levelId = getDefaultLevelForWorld(hitWorld);
+          setTimeout(() => {
+            if (screen === 'map') enterLevelWithTransition(levelId);
+          }, 260);
+        } else if (result === 'moving') {
+          refreshMapHud();
+        }
+      }
+    }
+  }
 });
 window.addEventListener('pointercancel', () => {
   jumpHeld = false;
   studioDragActive = false;
+  mapPointerDown = false;
 });
 
 window.addEventListener('keydown', (e) => {

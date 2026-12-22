@@ -4,14 +4,16 @@ import { applyStudioEnvironment } from './BrickMaterials';
 import { PuzzleRoomScene } from './PuzzleRoomScene';
 import { RunnerScene } from './RunnerScene';
 import { StudioScene } from './StudioScene';
+import { WorldMapScene } from './WorldMapScene';
 
-export type ActiveSceneMode = 'runner' | 'puzzle' | 'studio' | 'title';
+export type ActiveSceneMode = 'runner' | 'puzzle' | 'studio' | 'title' | 'map';
 
 export class SceneManager {
   private readonly renderer: THREE.WebGLRenderer;
   readonly runnerScene: RunnerScene;
   readonly puzzleRoomScene: PuzzleRoomScene;
   readonly studioScene: StudioScene;
+  readonly worldMapScene: WorldMapScene;
   private mode: ActiveSceneMode = 'title';
   private irisEl: HTMLElement | null;
 
@@ -25,9 +27,11 @@ export class SceneManager {
     this.runnerScene = new RunnerScene(initialLoadout);
     this.puzzleRoomScene = new PuzzleRoomScene(initialLoadout);
     this.studioScene = new StudioScene(initialLoadout);
+    this.worldMapScene = new WorldMapScene(initialLoadout);
     applyStudioEnvironment(this.renderer, this.runnerScene.scene);
     applyStudioEnvironment(this.renderer, this.puzzleRoomScene.scene);
     applyStudioEnvironment(this.renderer, this.studioScene.scene);
+    applyStudioEnvironment(this.renderer, this.worldMapScene.scene);
     this.irisEl = document.getElementById('iris-overlay');
 
     this.resize();
@@ -48,6 +52,7 @@ export class SceneManager {
     this.runnerScene.setLoadout(loadout);
     this.puzzleRoomScene.setLoadout(loadout);
     this.studioScene.setLoadout(loadout);
+    this.worldMapScene.setLoadout(loadout);
   }
 
   loadRunnerStretch(stretch: RunnerStretch): void {
@@ -86,6 +91,8 @@ export class SceneManager {
     this.puzzleRoomScene.camera.updateProjectionMatrix();
     this.studioScene.camera.aspect = aspect;
     this.studioScene.camera.updateProjectionMatrix();
+    this.worldMapScene.camera.aspect = aspect;
+    this.worldMapScene.camera.updateProjectionMatrix();
   }
 
   renderFrame(dt: number, runnerState: RunnerState | null, pipeDiveProgress = 0): void {
@@ -95,6 +102,9 @@ export class SceneManager {
     } else if (this.mode === 'puzzle') {
       this.puzzleRoomScene.update(dt);
       this.renderer.render(this.puzzleRoomScene.scene, this.puzzleRoomScene.camera);
+    } else if (this.mode === 'map') {
+      this.worldMapScene.update(dt);
+      this.renderer.render(this.worldMapScene.scene, this.worldMapScene.camera);
     } else {
       this.studioScene.update(dt);
       this.renderer.render(this.studioScene.scene, this.studioScene.camera);
