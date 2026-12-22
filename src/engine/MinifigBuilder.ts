@@ -14,42 +14,42 @@ export interface MinifigController {
 
 // ===== Shared authentic minifigure geometries (created once!) =====
 
-/** Rounded cylindrical classic minifigure head profile (lathed around Y). */
+/** Classic rounded cylindrical minifigure head profile (exact 10.2mm × 9mm ratio). */
 const HEAD_PROFILE = [
-  new THREE.Vector2(0.0, -0.19),
-  new THREE.Vector2(0.16, -0.19),
-  new THREE.Vector2(0.21, -0.16),
-  new THREE.Vector2(0.228, -0.11),
-  new THREE.Vector2(0.228, 0.11),
-  new THREE.Vector2(0.21, 0.16),
-  new THREE.Vector2(0.16, 0.19),
-  new THREE.Vector2(0.0, 0.19),
+  new THREE.Vector2(0.0, -0.18),
+  new THREE.Vector2(0.15, -0.18),
+  new THREE.Vector2(0.195, -0.155),
+  new THREE.Vector2(0.208, -0.115),
+  new THREE.Vector2(0.208, 0.115),
+  new THREE.Vector2(0.195, 0.155),
+  new THREE.Vector2(0.15, 0.18),
+  new THREE.Vector2(0.0, 0.18),
 ];
 const sharedHeadGeo = new THREE.LatheGeometry(HEAD_PROFILE, 32);
 // In Three.js LatheGeometry, u=0.5 (phi=PI) lies at -Z; rotate 180° so face faces +Z and seam hides at -Z
 sharedHeadGeo.rotateY(Math.PI);
 
-const sharedNeckGeo = new THREE.CylinderGeometry(0.125, 0.135, 0.11, 20);
-const sharedHeadStudGeo = new THREE.CylinderGeometry(0.11, 0.115, 0.085, 22);
-const sharedHeadStudHoleGeo = new THREE.CylinderGeometry(0.072, 0.072, 0.025, 18);
+const sharedNeckGeo = new THREE.CylinderGeometry(0.128, 0.132, 0.085, 22);
+const sharedHeadStudGeo = new THREE.CylinderGeometry(0.098, 0.10, 0.075, 22);
+const sharedHeadStudHoleGeo = new THREE.CylinderGeometry(0.064, 0.064, 0.02, 18);
 
-/** Iconic beveled trapezoid minifigure torso shape */
+/** Iconic beveled trapezoid minifigure torso shape (16mm wide bottom × 12.6mm shoulders × 12.8mm tall) */
 function createTorsoGeometry(): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
-  shape.moveTo(-0.305, 0); // bottom-left (hip width)
-  shape.lineTo(0.305, 0); // bottom-right
-  shape.lineTo(0.245, 0.49); // shoulder-right (narrower!)
-  shape.quadraticCurveTo(0.24, 0.51, 0.215, 0.51);
-  shape.lineTo(-0.215, 0.51); // shoulder-left
-  shape.quadraticCurveTo(-0.24, 0.51, -0.245, 0.49);
+  shape.moveTo(-0.312, 0); // bottom-left (exact hip width)
+  shape.lineTo(0.312, 0); // bottom-right
+  shape.lineTo(0.242, 0.495); // shoulder-right
+  shape.quadraticCurveTo(0.238, 0.515, 0.215, 0.515);
+  shape.lineTo(-0.215, 0.515); // shoulder-left
+  shape.quadraticCurveTo(-0.238, 0.515, -0.242, 0.495);
   shape.closePath();
 
   const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.26,
+    depth: 0.292,
     bevelEnabled: true,
-    bevelThickness: 0.028,
-    bevelSize: 0.022,
-    bevelSegments: 3,
+    bevelThickness: 0.014,
+    bevelSize: 0.012,
+    bevelSegments: 2,
   });
   geo.center();
   return geo;
@@ -60,10 +60,10 @@ const sharedTorsoGeo = createTorsoGeometry();
 function createTorsoDecalGeometry(): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   const vertices = new Float32Array([
-    -0.295, -0.25, 0, // bl
-     0.295, -0.25, 0, // br
-     0.238,  0.24, 0, // tr
-    -0.238,  0.24, 0, // tl
+    -0.305, -0.252, 0, // bl
+     0.305, -0.252, 0, // br
+     0.236,  0.248, 0, // tr
+    -0.236,  0.248, 0, // tl
   ]);
   const uvs = new Float32Array([
     0, 0,
@@ -79,8 +79,27 @@ function createTorsoDecalGeometry(): THREE.BufferGeometry {
 }
 const sharedTorsoDecalGeo = createTorsoDecalGeometry();
 
-/** Classic C-shaped claw hand */
-const sharedHandGeo = new THREE.TorusGeometry(0.088, 0.032, 12, 20, Math.PI * 1.48);
+/** Authentic flat-sided extruded C-clamp minifigure hand (NOT a skinny donut torus!) */
+function createClassicHandGeometry(): THREE.ExtrudeGeometry {
+  const outerR = 0.112;
+  const innerR = 0.068;
+  const openHalf = 0.52; // radians half-opening (~60° gap like real LEGO clutch)
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, outerR, openHalf, Math.PI * 2 - openHalf, false);
+  shape.absarc(0, 0, innerR, Math.PI * 2 - openHalf, openHalf, true);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.112,
+    bevelEnabled: true,
+    bevelThickness: 0.008,
+    bevelSize: 0.006,
+    bevelSegments: 2,
+  });
+  geo.center();
+  return geo;
+}
+const sharedHandGeo = createClassicHandGeometry();
 
 function buildMinifigArm(shirtMat: THREE.Material, skinMat: THREE.Material, side: -1 | 1): THREE.Group {
   const armGroup = new THREE.Group();
@@ -116,10 +135,10 @@ function buildMinifigArm(shirtMat: THREE.Material, skinMat: THREE.Material, side
   armGroup.add(wrist);
 
   const claw = new THREE.Mesh(sharedHandGeo, skinMat);
-  claw.position.set(side * 0.075, -0.39, 0.18);
-  // Open gap of C faces forward-down like real minifigure hands
+  claw.position.set(side * 0.075, -0.405, 0.195);
+  // Orient flat C-clamp vertical-forward like classic LEGO hands
   claw.rotation.y = Math.PI / 2;
-  claw.rotation.z = Math.PI * 0.72;
+  claw.rotation.z = -Math.PI * 0.15;
   claw.castShadow = true;
   armGroup.add(claw);
 
@@ -128,7 +147,8 @@ function buildMinifigArm(shirtMat: THREE.Material, skinMat: THREE.Material, side
 
 function buildHairOrHat(style: string, color: string): THREE.Group {
   const g = new THREE.Group();
-  const mat = getPlasticMaterial(color, 0.26, 0.04);
+  if (style === 'none') return g;
+  const mat = getPlasticMaterial(color, 0.42, 0.0);
 
   if (style === 'swoop') {
     // Sculpted classic rounded hair dome with thick swept bangs
@@ -472,14 +492,15 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
     const pantsPart = getPartById(loadout.pantsId);
     const accPart = getPartById(loadout.accessoryId);
 
-    const skinMat = getPlasticMaterial(loadout.skinColor, 0.18, 0.03);
+    const skinMat = getPlasticMaterial(loadout.skinColor, 0.42, 0.0);
     const faceTex = createMinifigFaceTexture(loadout.skinColor);
     const faceMat = new THREE.MeshPhysicalMaterial({
       map: faceTex,
-      roughness: 0.18,
-      metalness: 0.02,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.12,
+      roughness: 0.42,
+      metalness: 0.0,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.36,
+      reflectivity: 0.3,
     });
 
     // Neck cylinder
@@ -487,17 +508,17 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
     neck.position.y = -0.19;
     headPivot.add(neck);
 
-    // Classic rounded cylindrical minifigure head with glossy printed wrap-around face
+    // Classic rounded cylindrical minifigure head with satin printed wrap-around face
     const head = new THREE.Mesh(sharedHeadGeo, faceMat);
     head.castShadow = true;
     head.receiveShadow = true;
     headPivot.add(head);
 
-    // Classic top stud with recessed inner ring
+    // Classic top stud with subtle inner rim
     const headStud = new THREE.Mesh(sharedHeadStudGeo, skinMat);
-    headStud.position.y = 0.22;
-    const studHole = new THREE.Mesh(sharedHeadStudHoleGeo, getPlasticMaterial('#b45309', 0.65, 0));
-    studHole.position.y = 0.258;
+    headStud.position.y = 0.21;
+    const studHole = new THREE.Mesh(sharedHeadStudHoleGeo, getPlasticMaterial('#ca8a04', 0.6, 0));
+    studHole.position.y = 0.242;
     headPivot.add(headStud, studHole);
 
     headPivot.add(buildHairOrHat(hairPart?.style ?? 'swoop', loadout.hairColor));
@@ -506,7 +527,7 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
     }
 
     // Tapered beveled trapezoid torso + crisp 512px front & back printed decals
-    const shirtMat = getPlasticMaterial(loadout.shirtColor, 0.20, 0.04);
+    const shirtMat = getPlasticMaterial(loadout.shirtColor, 0.44, 0.0);
     const torso = new THREE.Mesh(sharedTorsoGeo, shirtMat);
     torso.castShadow = true;
     torso.receiveShadow = true;
@@ -518,23 +539,25 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
       sharedTorsoDecalGeo,
       new THREE.MeshPhysicalMaterial({
         map: frontTex,
-        roughness: 0.2,
-        clearcoat: 0.72,
-        clearcoatRoughness: 0.15,
+        roughness: 0.44,
+        metalness: 0.0,
+        clearcoat: 0.12,
+        clearcoatRoughness: 0.38,
       }),
     );
-    frontDecal.position.z = 0.1605;
+    frontDecal.position.z = 0.162;
     const backDecal = new THREE.Mesh(
       sharedTorsoDecalGeo,
       new THREE.MeshPhysicalMaterial({
         map: backTex,
-        roughness: 0.2,
-        clearcoat: 0.72,
-        clearcoatRoughness: 0.15,
+        roughness: 0.44,
+        metalness: 0.0,
+        clearcoat: 0.12,
+        clearcoatRoughness: 0.38,
       }),
     );
     backDecal.rotation.y = Math.PI;
-    backDecal.position.z = -0.1605;
+    backDecal.position.z = -0.162;
     torsoPivot.add(frontDecal, backDecal);
 
     if (accPart) {
@@ -548,74 +571,73 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
       rightArmPivot.add(buildAccessory(accPart.style, loadout.accessoryColor, 'arm'));
     }
 
-    // Authentic hips with center divider + hinged cylindrical tops + flat stepped feet
-    const pantsMat = getPlasticMaterial(loadout.pantsColor, 0.22, 0.04);
+    // Authentic hips with center divider + widened classic flat-fronted legs & stepped feet
+    const pantsMat = getPlasticMaterial(loadout.pantsColor, 0.44, 0.0);
     const legStyle = pantsPart?.style ?? 'plain';
     const hipGroup = new THREE.Group();
     hipGroup.userData.isHip = true;
 
-    const beltPlate = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.11, 0.31), pantsMat);
-    beltPlate.position.y = 0.565;
+    const beltPlate = new THREE.Mesh(new THREE.BoxGeometry(0.625, 0.115, 0.32), pantsMat);
+    beltPlate.position.y = 0.568;
     beltPlate.castShadow = true;
-    const centerTab = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, 0.29), pantsMat);
-    centerTab.position.y = 0.455;
+    const centerTab = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.20, 0.30), pantsMat);
+    centerTab.position.y = 0.445;
     hipGroup.add(beltPlate, centerTab);
     bodyRoot.add(hipGroup);
 
-    const legGeoHinge = new THREE.CylinderGeometry(0.148, 0.148, 0.265, 18);
+    const legGeoHinge = new THREE.CylinderGeometry(0.158, 0.158, 0.292, 20);
     legGeoHinge.rotateZ(Math.PI / 2);
 
     for (const legPivot of [leftLegPivot, rightLegPivot]) {
-      // Rounded top hinge cylinder
       const hinge = new THREE.Mesh(legGeoHinge, pantsMat);
       hinge.position.y = -0.02;
       hinge.castShadow = true;
       legPivot.add(hinge);
 
       if (legStyle === 'shorts') {
-        const upper = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.19, 0.28), pantsMat);
+        const upper = new THREE.Mesh(new THREE.BoxGeometry(0.292, 0.19, 0.315), pantsMat);
         upper.position.y = -0.11;
-        const calf = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.21, 0.25), skinMat);
+        const calf = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.21, 0.275), skinMat);
         calf.position.y = -0.30;
-        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.11, 0.35), getPlasticMaterial('#f8fafc', 0.25, 0.05));
-        shoe.position.set(0, -0.445, 0.045);
+        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.115, 0.375), getPlasticMaterial('#f8fafc', 0.45, 0.0));
+        shoe.position.set(0, -0.442, 0.038);
         legPivot.add(upper, calf, shoe);
       } else if (legStyle === 'boots') {
-        const bootMat = getPlasticMaterial('#451a03', 0.28, 0.05);
-        const upper = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.22, 0.28), pantsMat);
+        const bootMat = getPlasticMaterial('#451a03', 0.45, 0.0);
+        const upper = new THREE.Mesh(new THREE.BoxGeometry(0.292, 0.22, 0.315), pantsMat);
         upper.position.y = -0.12;
-        const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.275, 0.06, 0.295), bootMat);
+        const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.06, 0.325), bootMat);
         cuff.position.y = -0.23;
-        const lower = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.16, 0.28), bootMat);
+        const lower = new THREE.Mesh(new THREE.BoxGeometry(0.292, 0.16, 0.315), bootMat);
         lower.position.y = -0.33;
-        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.11, 0.36), bootMat);
-        foot.position.set(0, -0.445, 0.045);
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.292, 0.115, 0.38), bootMat);
+        foot.position.set(0, -0.442, 0.04);
         legPivot.add(upper, cuff, lower, foot);
       } else if (legStyle === 'stripes') {
-        const upper = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.18, 0.28), pantsMat);
+        const upper = new THREE.Mesh(new THREE.BoxGeometry(0.292, 0.18, 0.315), pantsMat);
         upper.position.y = -0.11;
-        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.09, 0.285), getPlasticMaterial('#f8fafc'));
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.296, 0.09, 0.32), getPlasticMaterial('#f8fafc'));
         stripe.position.y = -0.24;
-        const lower = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.14, 0.28), pantsMat);
+        const lower = new THREE.Mesh(new THREE.BoxGeometry(0.292, 0.14, 0.315), pantsMat);
         lower.position.y = -0.34;
-        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.11, 0.35), pantsMat);
-        foot.position.set(0, -0.445, 0.045);
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.292, 0.115, 0.375), pantsMat);
+        foot.position.set(0, -0.442, 0.038);
         legPivot.add(upper, stripe, lower, foot);
       } else if (legStyle === 'armor') {
-        const plateMat = getPlasticMaterial(loadout.pantsColor, 0.16, 0.62);
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.268, 0.38, 0.285), plateMat);
+        const plateMat = getPlasticMaterial(loadout.pantsColor, 0.28, 0.45);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.294, 0.38, 0.318), plateMat);
         leg.position.y = -0.21;
-        const knee = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.11, 0.06), getPlasticMaterial('#facc15', 0.18, 0.55));
-        knee.position.set(0, -0.22, 0.145);
-        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.268, 0.11, 0.36), plateMat);
-        foot.position.set(0, -0.445, 0.045);
+        const knee = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.11, 0.05), getPlasticMaterial('#facc15', 0.28, 0.45));
+        knee.position.set(0, -0.22, 0.16);
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.294, 0.115, 0.38), plateMat);
+        foot.position.set(0, -0.442, 0.04);
         legPivot.add(leg, knee, foot);
       } else {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.38, 0.28), pantsMat);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.292, 0.38, 0.315), pantsMat);
         leg.position.y = -0.21;
         leg.castShadow = true;
-        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.11, 0.355), pantsMat);
-        foot.position.set(0, -0.445, 0.045);
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.292, 0.115, 0.375), pantsMat);
+        foot.position.set(0, -0.442, 0.038);
         foot.castShadow = true;
         legPivot.add(leg, foot);
       }

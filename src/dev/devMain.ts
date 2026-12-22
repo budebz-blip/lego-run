@@ -83,10 +83,10 @@ const treeEl = document.getElementById('dev-tree')!;
 const mainEl = document.getElementById('dev-main')!;
 const searchEl = document.getElementById('dev-search') as HTMLInputElement;
 
-let current: Selection = { kind: 'words-all' };
+let current: Selection = { kind: 'part', partId: 'hair-none' };
 let filterText = '';
 let activeCleanup: (() => void) | null = null;
-const collapsed = new Set<string>(['parts-hair', 'parts-shirt', 'parts-pants', 'parts-accessory', 'pz-read-to-picture', 'pz-picture-to-word', 'pz-grapheme-scramble', 'pz-syllable-builder', 'pz-missing-brick', 'pz-word-match']);
+const collapsed = new Set<string>(['parts-shirt', 'parts-pants', 'parts-accessory', 'pz-read-to-picture', 'pz-picture-to-word', 'pz-grapheme-scramble', 'pz-syllable-builder', 'pz-missing-brick', 'pz-word-match']);
 // Keep worlds collapsed except world 1 for tidy initial tree
 for (const w of [2, 3, 4, 5, 6]) collapsed.add(`words-w${w}`);
 

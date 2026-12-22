@@ -5,34 +5,37 @@ const materialCache = new Map<string, THREE.MeshStandardMaterial | THREE.MeshPhy
 const sharedStudGeo = new THREE.CylinderGeometry(0.24, 0.25, 0.14, 16);
 const sharedCoinGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.12, 20);
 
-/** Attaches a bright studio PMREM environment so glossy ABS plastic reflects highlights like Sketchfab renders. */
+/** Attaches a soft studio PMREM environment for gentle satin ABS plastic shading (not mirror-shiny). */
 export function applyStudioEnvironment(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
 ): void {
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.08).texture;
   scene.environment = envTex;
+  if ('environmentIntensity' in scene) {
+    (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.26;
+  }
   pmrem.dispose();
 }
 
 export function getPlasticMaterial(
   color: string,
-  roughness = 0.22,
-  metalness = 0.04,
+  roughness = 0.44,
+  metalness = 0.0,
   emissive = '#000000',
   emissiveIntensity = 0,
 ): THREE.MeshPhysicalMaterial {
-  const key = `p-${color}-${roughness}-${metalness}-${emissive}-${emissiveIntensity}`;
+  const key = `satin-${color}-${roughness}-${metalness}-${emissive}-${emissiveIntensity}`;
   const existing = materialCache.get(key) as THREE.MeshPhysicalMaterial | undefined;
   if (existing) return existing;
   const mat = new THREE.MeshPhysicalMaterial({
     color,
     roughness,
     metalness,
-    clearcoat: 0.75,
-    clearcoatRoughness: 0.14,
-    reflectivity: 0.65,
+    clearcoat: metalness > 0.2 ? 0.35 : 0.14,
+    clearcoatRoughness: 0.38,
+    reflectivity: 0.32,
     emissive,
     emissiveIntensity,
   });
@@ -193,7 +196,7 @@ export function createCheckeredFlag(height = 4.2): THREE.Group {
   return group;
 }
 
-/** High-resolution 512×512 wrap-around cylindrical minifigure face texture (front centered at u = 0.5). */
+/** Classic timeless minifigure happy smile face print (two solid black dots + curved smile arc). */
 export function createMinifigFaceTexture(skinColor: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -203,75 +206,23 @@ export function createMinifigFaceTexture(skinColor: string): THREE.CanvasTexture
     ctx.fillStyle = skinColor;
     ctx.fillRect(0, 0, 512, 256);
 
-    // Subtle warm chin contour shading
-    const grad = ctx.createLinearGradient(0, 180, 0, 256);
-    grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(1, 'rgba(120,53,15,0.12)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 180, 512, 76);
-
-    // Centered at x = 256 (which maps to +Z front on LatheGeometry rotated -Math.PI/2)
     const cx = 256;
 
-    // Expressive eyebrows
-    ctx.strokeStyle = '#3b1d0a';
-    ctx.lineWidth = 10;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx - 56, 84);
-    ctx.quadraticCurveTo(cx - 38, 70, cx - 20, 82);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(cx + 20, 82);
-    ctx.quadraticCurveTo(cx + 38, 70, cx + 56, 84);
-    ctx.stroke();
-
-    // Classic glossy black dot eyes with bright specular twinkle
-    for (const ex of [cx - 36, cx + 36]) {
-      ctx.fillStyle = '#111827';
+    // Two classic crisp solid black dot eyes
+    ctx.fillStyle = '#111827';
+    for (const ex of [cx - 32, cx + 32]) {
       ctx.beginPath();
-      ctx.ellipse(ex, 114, 13, 15, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(ex - 4, 108, 4.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(ex + 4, 119, 2.2, 0, Math.PI * 2);
+      ctx.arc(ex, 102, 13.5, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Soft rosy cheeks
-    ctx.fillStyle = 'rgba(244, 63, 94, 0.28)';
-    ctx.beginPath();
-    ctx.ellipse(cx - 60, 146, 16, 9, 0, 0, Math.PI * 2);
-    ctx.ellipse(cx + 60, 146, 16, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Joyful classic open smile with crisp white teeth & pink tongue
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, 138, 40, 0.14 * Math.PI, 0.86 * Math.PI, false);
-    ctx.quadraticCurveTo(cx, 152, cx - 36, 155);
-    ctx.closePath();
-    ctx.fillStyle = '#7f1d1d';
-    ctx.fill();
-    ctx.lineWidth = 5;
+    // Iconic clean rounded black smile arc
     ctx.strokeStyle = '#111827';
-    ctx.stroke();
-    ctx.clip();
-
-    // White teeth strip
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(cx - 42, 144, 84, 18);
-    // Warm tongue
-    ctx.fillStyle = '#fb7185';
+    ctx.lineWidth = 11;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.ellipse(cx, 180, 22, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    ctx.arc(cx, 128, 36, 0.22 * Math.PI, 0.78 * Math.PI, false);
+    ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -302,43 +253,9 @@ export function createShirtTexture(
     ctx.fillRect(0, 0, 512, 512);
 
     if (style === 'plain') {
-      if (side === 'front') {
-        // Clean printed crew collar, zipper seam & pocket
-        ctx.fillStyle = 'rgba(255,255,255,0.85)';
-        ctx.beginPath();
-        ctx.ellipse(256, 22, 108, 56, 0, 0, Math.PI);
-        ctx.fill();
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 6;
-        ctx.stroke();
-
-        // Subtle torso folds
-        ctx.strokeStyle = 'rgba(0,0,0,0.22)';
-        ctx.lineWidth = 6;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(96, 390);
-        ctx.quadraticCurveTo(155, 372, 212, 390);
-        ctx.moveTo(300, 390);
-        ctx.quadraticCurveTo(356, 372, 416, 390);
-        ctx.stroke();
-
-        // Small printed pocket badge
-        ctx.fillStyle = '#facc15';
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.roundRect(306, 152, 82, 88, 12);
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        ctx.strokeStyle = 'rgba(0,0,0,0.22)';
-        ctx.lineWidth = 7;
-        ctx.beginPath();
-        ctx.moveTo(118, 410);
-        ctx.quadraticCurveTo(256, 382, 394, 410);
-        ctx.stroke();
-      }
+      // Classic solid satin molded torso — clean iconic silhouette without noisy decals
+      ctx.fillStyle = baseColor;
+      ctx.fillRect(0, 0, 512, 512);
     } else if (style === 'stripes') {
       ctx.fillStyle = '#ffffff';
       for (let y = 52; y < 512; y += 84) {

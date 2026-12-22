@@ -18,6 +18,7 @@ export const SKIN_COLORS = ['#facc15', '#fde68a', '#e0ac69', '#b87333', '#7c4a2d
 
 export const MINIFIG_CATALOG: CatalogPart[] = [
   // Hair & Headgear
+  { id: 'hair-none', name: 'Classique', category: 'hair', price: 0, defaultColor: '#facc15', style: 'none' },
   { id: 'hair-swoop', name: 'Mèche', category: 'hair', price: 0, defaultColor: '#78350f', style: 'swoop' },
   { id: 'hair-bob', name: 'Carré', category: 'hair', price: 20, defaultColor: '#92400e', style: 'bob' },
   { id: 'hair-spiky', name: 'Hérisson', category: 'hair', price: 30, defaultColor: '#f59e0b', style: 'spiky' },
