@@ -1,0 +1,294 @@
+export type WorldId = 1 | 2 | 3 | 4 | 5 | 6;
+
+export type SilentHintMode = 'shown' | 'faded' | 'off';
+
+export interface WorldTheme {
+  id: WorldId;
+  name: string;
+  subtitle: string;
+  skyTop: string;
+  skyBottom: string;
+  fogColor: string;
+  platformColors: string[];
+  accentColor: string;
+  pipeColor: string;
+  roomWallColor: string;
+  roomFloorColor: string;
+  roomAccentColor: string;
+  roomLightColor: string;
+  slimeColor: string;
+}
+
+export interface WordEntry {
+  id: string;
+  word: string;
+  graphemes: string[];
+  syllables: string[];
+  silentIndices: number[];
+  world: WorldId;
+  lookalikes: string[];
+  image: string;
+}
+
+export type PuzzleType =
+  | 'read-to-picture'
+  | 'picture-to-word'
+  | 'grapheme-scramble'
+  | 'syllable-builder'
+  | 'missing-brick'
+  | 'word-match';
+
+export interface ScrambleBrick {
+  id: string;
+  text: string;
+  isSilent: boolean;
+  isDistractor: boolean;
+}
+
+export interface ScrambleSlot {
+  index: number;
+  expected: string;
+  isSilent: boolean;
+  isAnchor: boolean;
+}
+
+export interface WordChoice {
+  word: string;
+  graphemes: string[];
+  syllables: string[];
+  silentIndices: number[];
+  isTarget: boolean;
+}
+
+export interface PictureChoice {
+  wordId: string;
+  image: string;
+  isTarget: boolean;
+}
+
+export interface ReadToPicturePuzzle {
+  type: 'read-to-picture';
+  world: WorldId;
+  target: WordEntry;
+  choices: PictureChoice[];
+  silentHintMode: SilentHintMode;
+  syllableTint: boolean;
+}
+
+export interface PictureToWordPuzzle {
+  type: 'picture-to-word';
+  world: WorldId;
+  target: WordEntry;
+  choices: WordChoice[];
+  silentHintMode: SilentHintMode;
+  syllableTint: boolean;
+}
+
+export interface GraphemeScramblePuzzle {
+  type: 'grapheme-scramble';
+  world: WorldId;
+  target: WordEntry;
+  slots: ScrambleSlot[];
+  bricks: ScrambleBrick[];
+  silentHintMode: SilentHintMode;
+  syllableTint: boolean;
+}
+
+export interface SyllableBuilderPuzzle {
+  type: 'syllable-builder';
+  world: WorldId;
+  target: WordEntry;
+  expectedSyllables: string[];
+  bricks: { id: string; text: string; isDistractor: boolean }[];
+  silentHintMode: SilentHintMode;
+  syllableTint: boolean;
+}
+
+export interface MissingBrickPuzzle {
+  type: 'missing-brick';
+  world: WorldId;
+  target: WordEntry;
+  blankIndex: number;
+  options: { id: string; text: string; isCorrect: boolean }[];
+  silentHintMode: SilentHintMode;
+  syllableTint: boolean;
+}
+
+export interface WordMatchPuzzle {
+  type: 'word-match';
+  world: WorldId;
+  target: WordEntry;
+  pairs: {
+    wordId: string;
+    word: string;
+    graphemes: string[];
+    syllables: string[];
+    silentIndices: number[];
+    image: string;
+  }[];
+  shuffledPictures: { wordId: string; image: string }[];
+  silentHintMode: SilentHintMode;
+  syllableTint: boolean;
+}
+
+export type PuzzleSpec =
+  | ReadToPicturePuzzle
+  | PictureToWordPuzzle
+  | GraphemeScramblePuzzle
+  | SyllableBuilderPuzzle
+  | MissingBrickPuzzle
+  | WordMatchPuzzle;
+
+export type PlatformKind = 'solid' | 'spring' | 'moving-x' | 'moving-y' | 'crumble' | 'pipe-base';
+
+export interface StretchPlatform {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  kind: PlatformKind;
+  colorIndex: number;
+  moveRange?: number;
+  moveSpeed?: number;
+  movePhase?: number;
+  crumbleDelay?: number;
+}
+
+export interface RunnerStud {
+  id: string;
+  x: number;
+  y: number;
+  value: number;
+}
+
+export interface RunnerSlime {
+  id: string;
+  x: number;
+  y: number;
+  minX: number;
+  maxX: number;
+  speed: number;
+  dir: 1 | -1;
+}
+
+export interface RunnerStretch {
+  index: 0 | 1 | 2;
+  world: WorldId;
+  spawnX: number;
+  spawnY: number;
+  platforms: StretchPlatform[];
+  studs: RunnerStud[];
+  slimes: RunnerSlime[];
+  endType: 'pipe' | 'flag';
+  endX: number;
+  endY: number;
+  hasIntroPipe: boolean;
+}
+
+export interface LevelSpec {
+  id: string;
+  world: WorldId;
+  levelNumber: 1 | 2 | 3;
+  title: string;
+  stretches: [RunnerStretch, RunnerStretch, RunnerStretch];
+  puzzleTypes: [PuzzleType, PuzzleType, PuzzleType];
+  completionBonus: number;
+}
+
+export type PartCategory = 'hair' | 'shirt' | 'pants' | 'accessory';
+
+export interface CatalogPart {
+  id: string;
+  name: string;
+  category: PartCategory;
+  price: number;
+  defaultColor: string;
+  style: string;
+  accentColor?: string;
+}
+
+export interface MinifigLoadout {
+  skinColor: string;
+  hairId: string;
+  hairColor: string;
+  shirtId: string;
+  shirtColor: string;
+  pantsId: string;
+  pantsColor: string;
+  accessoryId: string;
+  accessoryColor: string;
+}
+
+export interface SaveState {
+  version: 1;
+  studs: number;
+  unlockedLevelIds: string[];
+  completedLevelIds: string[];
+  ownedPartIds: string[];
+  loadout: MinifigLoadout;
+  wordMistakes: Record<string, number>;
+  wordSolvedCount: Record<string, number>;
+}
+
+export interface ActivePlatformState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  crumbleState: 'idle' | 'shaking' | 'fallen';
+  crumbleTimer: number;
+}
+
+export interface ActiveSlimeState {
+  id: string;
+  x: number;
+  y: number;
+  dir: 1 | -1;
+  squished: boolean;
+  squishTimer: number;
+}
+
+export interface RunnerState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  w: number;
+  h: number;
+  grounded: boolean;
+  coyoteTimer: number;
+  jumpBufferTimer: number;
+  hearts: number;
+  maxHearts: number;
+  invulnTimer: number;
+  runStuds: number;
+  collectedStudIds: Set<string>;
+  lastSafeX: number;
+  lastSafeY: number;
+  elapsed: number;
+  finished: boolean;
+  gameOver: boolean;
+  platforms: Record<string, ActivePlatformState>;
+  slimes: ActiveSlimeState[];
+}
+
+export type RunnerEvent =
+  | { type: 'jump' }
+  | { type: 'spring' }
+  | { type: 'stud'; id: string; value: number; x: number; y: number }
+  | { type: 'slime-bop'; id: string; value: number; x: number; y: number }
+  | { type: 'hurt'; heartsLeft: number; reason: 'gap' | 'slime' }
+  | { type: 'respawn'; x: number; y: number }
+  | { type: 'game-over' }
+  | { type: 'enter-pipe'; x: number; y: number }
+  | { type: 'level-finish'; x: number; y: number };
+
+export type GameScreen =
+  | 'title'
+  | 'map'
+  | 'studio'
+  | 'runner'
+  | 'puzzle'
+  | 'level-complete'
+  | 'game-over';
