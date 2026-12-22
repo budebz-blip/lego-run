@@ -14,6 +14,8 @@ export const PHYSICS_CONSTANTS = {
   maxAirJumps: 1,
   springVelocity: 16.5,
   bopVelocity: 10.6,
+  vaultVelocity: 9.2,
+  vaultDuration: 0.42,
   wallSlideMaxFallSpeed: -2.4,
   wallJumpVelocityY: 12.8,
   wallJumpVelocityX: 7.4,
@@ -25,6 +27,10 @@ export const PHYSICS_CONSTANTS = {
   playerHeight: 1.48,
   slimeWidth: 0.76,
   slimeHeight: 0.62,
+  bigEnemyWidth: 1.04,
+  bigEnemyHeight: 1.02,
+  flyingEnemyWidth: 0.86,
+  flyingEnemyHeight: 0.68,
   studRadius: 0.62,
   invulnDuration: 1.4,
   respawnCountdownDuration: 3.0,
@@ -85,6 +91,7 @@ export function createRunnerState(
     coyoteTimer: PHYSICS_CONSTANTS.coyoteTime,
     jumpBufferTimer: 0,
     airJumpsLeft: PHYSICS_CONSTANTS.maxAirJumps,
+    vaultTimer: 0,
     hearts: initialHearts,
     maxHearts: PHYSICS_CONSTANTS.maxHearts,
     invulnTimer: 0,
@@ -156,8 +163,9 @@ export function stepRunner(
     }
   }
 
-  // Update invulnerability & jump/wall buffers
+  // Update invulnerability, vault animation, & jump/wall buffers
   if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
+  if (state.vaultTimer > 0) state.vaultTimer = Math.max(0, state.vaultTimer - dt);
   if (input.jumpJustPressed) {
     state.jumpBufferTimer = PHYSICS_CONSTANTS.jumpBufferTime;
   } else {
@@ -340,11 +348,21 @@ export function stepRunner(
     if (dx * dx + dy * dy <= PHYSICS_CONSTANTS.studRadius * PHYSICS_CONSTANTS.studRadius + 0.35) {
       state.collectedStudIds.add(stud.id);
       state.runStuds += stud.value;
-      events.push({ type: 'stud', id: stud.id, value: stud.value, x: stud.x, y: stud.y });
+      events.push({
+        type: 'stud',
+        id: stud.id,
+        value: stud.value,
+        x: stud.x,
+        y: stud.y,
+        kind: stud.kind ?? 'gold',
+      });
     }
   }
 
-  // Update & collide with patrolling brick slimes
+  // Update & collide with enemies:
+  // - small: running into them triggers a Mario Run front somersault/vault over them! Stomp = +5
+  // - big: hurts on side contact, stompable from above (+10)
+  // - flying: bobs up/down in mid-air, hurts on side/bottom, stompable from above (+5)
   for (let i = 0; i < stretch.slimes.length; i++) {
     const def = stretch.slimes[i];
     const s = state.slimes[i];
@@ -363,21 +381,54 @@ export function stepRunner(
       }
     }
 
+    const kind = def.kind ?? 'small';
+    if (kind === 'flying') {
+      const bobRange = def.bobRange ?? 0.65;
+      const bobSpeed = def.bobSpeed ?? 2.6;
+      const bobPhase = def.bobPhase ?? 0;
+      s.y = def.y + Math.sin(state.elapsed * bobSpeed + bobPhase) * bobRange;
+    }
+
+    const enemyW =
+      kind === 'big'
+        ? PHYSICS_CONSTANTS.bigEnemyWidth
+        : kind === 'flying'
+          ? PHYSICS_CONSTANTS.flyingEnemyWidth
+          : PHYSICS_CONSTANTS.slimeWidth;
+    const enemyH =
+      kind === 'big'
+        ? PHYSICS_CONSTANTS.bigEnemyHeight
+        : kind === 'flying'
+          ? PHYSICS_CONSTANTS.flyingEnemyHeight
+          : PHYSICS_CONSTANTS.slimeHeight;
+
     const dx = Math.abs(state.x - s.x);
-    const hitX = dx < halfW + PHYSICS_CONSTANTS.slimeWidth * 0.42;
-    const slimeTop = s.y + PHYSICS_CONSTANTS.slimeHeight;
-    const hitY = state.y < slimeTop && state.y + state.h > s.y;
+    const hitX = dx < halfW + enemyW * 0.42;
+    const enemyTop = s.y + enemyH;
+    const hitY = state.y < enemyTop && state.y + state.h > s.y;
 
     if (hitX && hitY) {
-      const isStomp = state.vy < 0 && prevY >= s.y + PHYSICS_CONSTANTS.slimeHeight * 0.45;
+      const isStomp = state.vy < 0 && prevY >= s.y + enemyH * 0.42;
       if (isStomp) {
         s.squished = true;
         s.squishTimer = 0;
         state.vy = PHYSICS_CONSTANTS.bopVelocity;
         state.grounded = false;
         state.airJumpsLeft = PHYSICS_CONSTANTS.maxAirJumps;
-        state.runStuds += 5;
-        events.push({ type: 'slime-bop', id: s.id, value: 5, x: s.x, y: slimeTop });
+        const reward = kind === 'big' ? 10 : 5;
+        state.runStuds += reward;
+        events.push({ type: 'slime-bop', id: s.id, value: reward, x: s.x, y: enemyTop });
+      } else if (kind === 'small') {
+        // Somersault vault cleanly over small enemies when running into them!
+        if (state.vaultTimer <= 0) {
+          state.vy = PHYSICS_CONSTANTS.vaultVelocity;
+          state.grounded = false;
+          state.coyoteTimer = 0;
+          state.airJumpsLeft = PHYSICS_CONSTANTS.maxAirJumps;
+          state.vaultTimer = PHYSICS_CONSTANTS.vaultDuration;
+          state.invulnTimer = Math.max(state.invulnTimer, PHYSICS_CONSTANTS.vaultDuration + 0.15);
+          events.push({ type: 'vault', id: s.id, x: s.x, y: enemyTop });
+        }
       } else if (state.invulnTimer <= 0) {
         state.hearts = Math.max(0, state.hearts - 1);
         state.invulnTimer = PHYSICS_CONSTANTS.invulnDuration;

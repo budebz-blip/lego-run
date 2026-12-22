@@ -195,6 +195,111 @@ export function getPlusFiveTexture(): THREE.CanvasTexture {
   return sharedPlusFiveTex;
 }
 
+let sharedBlueCoinFaceMat: THREE.MeshPhysicalMaterial | null = null;
+let sharedBlueCoinEdgeMat: THREE.MeshPhysicalMaterial | null = null;
+let sharedPlusTenTex: THREE.CanvasTexture | null = null;
+
+/** Rare glowing sapphire-cyan LEGO coin worth 10 studs. */
+export function createBlueCoin(): THREE.Group {
+  if (!sharedBlueCoinFaceMat || !sharedBlueCoinEdgeMat) {
+    const faceCanvas = document.createElement('canvas');
+    faceCanvas.width = 256;
+    faceCanvas.height = 256;
+    const ctx = faceCanvas.getContext('2d')!;
+
+    const grad = ctx.createRadialGradient(128, 128, 12, 128, 128, 128);
+    grad.addColorStop(0, '#e0f2fe');
+    grad.addColorStop(0.55, '#38bdf8');
+    grad.addColorStop(1, '#0284c7');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 16;
+    ctx.beginPath();
+    ctx.arc(128, 128, 108, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Crisp embossed "10" / diamond center
+    ctx.font = '900 108px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = '#0c4a6e';
+    ctx.strokeText('10', 128, 134);
+    ctx.fillStyle = '#f0f9ff';
+    ctx.fillText('10', 128, 134);
+
+    const map = new THREE.CanvasTexture(faceCanvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+
+    sharedBlueCoinFaceMat = new THREE.MeshPhysicalMaterial({
+      map,
+      roughness: 0.14,
+      metalness: 0.65,
+      clearcoat: 0.85,
+      emissive: '#0ea5e9',
+      emissiveIntensity: 0.65,
+    });
+    sharedBlueCoinEdgeMat = new THREE.MeshPhysicalMaterial({
+      color: '#38bdf8',
+      roughness: 0.16,
+      metalness: 0.72,
+      emissive: '#0284c7',
+      emissiveIntensity: 0.55,
+    });
+  }
+
+  const group = new THREE.Group();
+  const disc = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.46, 0.46, 0.13, 28),
+    [sharedBlueCoinEdgeMat, sharedBlueCoinFaceMat, sharedBlueCoinFaceMat],
+  );
+  disc.rotation.x = Math.PI / 2;
+  group.add(disc);
+
+  const rimGeo = new THREE.TorusGeometry(0.44, 0.04, 10, 28);
+  const rimFront = new THREE.Mesh(rimGeo, sharedBlueCoinEdgeMat);
+  rimFront.position.z = 0.056;
+  const rimBack = new THREE.Mesh(rimGeo, sharedBlueCoinEdgeMat);
+  rimBack.position.z = -0.056;
+
+  // Soft glowing halo aura around the rare blue coin
+  const halo = new THREE.Mesh(
+    new THREE.RingGeometry(0.49, 0.68, 28),
+    new THREE.MeshBasicMaterial({
+      color: '#7dd3fc',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    }),
+  );
+  halo.name = 'blue-halo';
+
+  group.add(rimFront, rimBack, halo);
+  return group;
+}
+
+export function getPlusTenTexture(): THREE.CanvasTexture {
+  if (sharedPlusTenTex) return sharedPlusTenTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 180;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+  ctx.font = '900 66px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 12;
+  ctx.strokeStyle = '#0c4a6e';
+  ctx.strokeText('+10', 90, 52);
+  ctx.fillStyle = '#7dd3fc';
+  ctx.fillText('+10', 90, 52);
+  sharedPlusTenTex = new THREE.CanvasTexture(canvas);
+  sharedPlusTenTex.colorSpace = THREE.SRGBColorSpace;
+  return sharedPlusTenTex;
+}
+
 export function createSkyTexture(topHex: string, bottomHex: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 2;

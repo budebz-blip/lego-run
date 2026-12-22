@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WORLD_THEMES } from '../core/curriculum';
 import type { MinifigLoadout, RunnerState, RunnerStretch } from '../core/types';
 import {
+  createBlueCoin,
   createBrickPipe,
   createCheckeredFlag,
   createEngravedCoin,
@@ -10,6 +11,7 @@ import {
   getCaveBackdropTexture,
   getPlasticMaterial,
   getPlusFiveTexture,
+  getPlusTenTexture,
 } from './BrickMaterials';
 import { createMinifig, type MinifigController } from './MinifigBuilder';
 
@@ -309,34 +311,89 @@ export class RunnerScene {
       this.platformZ.set(p.id, zLayer);
     }
 
-    // Engraved rotating golden coins cleanly on the foreground plane
+    // Engraved golden coins (1) & rare glowing blue coins (10) on the foreground plane
     for (const stud of stretch.studs) {
-      const coin = createEngravedCoin();
+      const coin = stud.kind === 'blue' ? createBlueCoin() : createEngravedCoin();
       coin.position.set(stud.x, stud.y, 0.48);
       this.worldGroup.add(coin);
       this.studMeshes.set(stud.id, coin);
     }
 
-    // Cute patrolling brick slimes on the foreground plane
-    const slimeMat = getPlasticMaterial(theme.slimeColor, 0.2, 0.05);
+    // Distinct LEGO enemy types:
+    // - small: cute compact brick critter (run into it to somersault vault over!)
+    // - big: chunky crimson/slate brute with angry brows & horns (hurts on side!)
+    // - flying: vivid winged brick bot with flapping wings (bobbing mid-air!)
+    const smallMat = getPlasticMaterial(theme.slimeColor, 0.2, 0.05);
+    const bigMat = getPlasticMaterial('#dc2626', 0.22, 0.08, '#991b1b', 0.14);
+    const bigTrimMat = getPlasticMaterial('#1e293b', 0.35, 0.25);
+    const flyMat = getPlasticMaterial('#6366f1', 0.2, 0.12, '#4338ca', 0.18);
+    const wingMat = getPlasticMaterial('#f8fafc', 0.18, 0.02, '#bae6fd', 0.25);
     const eyeMat = getPlasticMaterial('#ffffff', 0.2, 0);
     const pupilMat = getPlasticMaterial('#0f172a', 0.2, 0);
+
     for (const sl of stretch.slimes) {
+      const kind = sl.kind ?? 'small';
       const sg = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.62, 0.84), slimeMat);
-      body.position.y = 0.31;
-      body.castShadow = true;
-      const knob = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.2, 0.54), slimeMat);
-      knob.position.y = 0.7;
-      const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.08), eyeMat);
-      eyeL.position.set(-0.2, 0.38, 0.43);
-      const eyeR = eyeL.clone();
-      eyeR.position.x = 0.2;
-      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.09), pupilMat);
-      pL.position.set(-0.22, 0.36, 0.44);
-      const pR = pL.clone();
-      pR.position.x = 0.18;
-      sg.add(body, knob, eyeL, eyeR, pL, pR);
+      if (kind === 'big') {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.96, 0.98), bigMat);
+        body.position.y = 0.48;
+        body.castShadow = true;
+        const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.34, 4), bigTrimMat);
+        hornL.position.set(-0.34, 1.08, 0);
+        const hornR = hornL.clone();
+        hornR.position.x = 0.34;
+        const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.18, 0.09), eyeMat);
+        eyeL.position.set(-0.24, 0.58, 0.5);
+        const eyeR = eyeL.clone();
+        eyeR.position.x = 0.24;
+        const pL = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.1, 0.1), pupilMat);
+        pL.position.set(-0.26, 0.55, 0.52);
+        const pR = pL.clone();
+        pR.position.x = 0.22;
+        const browL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.09, 0.1), bigTrimMat);
+        browL.position.set(-0.24, 0.72, 0.52);
+        browL.rotation.z = -0.28;
+        const browR = browL.clone();
+        browR.position.x = 0.24;
+        browR.rotation.z = 0.28;
+        sg.add(body, hornL, hornR, eyeL, eyeR, pL, pR, browL, browR);
+      } else if (kind === 'flying') {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.58, 0.72), flyMat);
+        body.position.y = 0.32;
+        const crest = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.42), getPlasticMaterial('#facc15', 0.2, 0.1));
+        crest.position.y = 0.68;
+        const wingGeo = new THREE.BoxGeometry(0.54, 0.16, 0.32);
+        const wingL = new THREE.Mesh(wingGeo, wingMat);
+        wingL.position.set(-0.56, 0.42, 0);
+        wingL.name = 'wing-l';
+        const wingR = new THREE.Mesh(wingGeo, wingMat);
+        wingR.position.set(0.56, 0.42, 0);
+        wingR.name = 'wing-r';
+        const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.08), eyeMat);
+        eyeL.position.set(-0.18, 0.36, 0.37);
+        const eyeR = eyeL.clone();
+        eyeR.position.x = 0.18;
+        const pL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.09), pupilMat);
+        pL.position.set(-0.2, 0.34, 0.39);
+        const pR = pL.clone();
+        pR.position.x = 0.16;
+        sg.add(body, crest, wingL, wingR, eyeL, eyeR, pL, pR);
+      } else {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.54, 0.76), smallMat);
+        body.position.y = 0.27;
+        body.castShadow = true;
+        const knob = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.18, 0.48), smallMat);
+        knob.position.y = 0.61;
+        const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.15, 0.08), eyeMat);
+        eyeL.position.set(-0.18, 0.34, 0.39);
+        const eyeR = eyeL.clone();
+        eyeR.position.x = 0.18;
+        const pL = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.085, 0.09), pupilMat);
+        pL.position.set(-0.2, 0.32, 0.4);
+        const pR = pL.clone();
+        pR.position.x = 0.16;
+        sg.add(body, knob, eyeL, eyeR, pL, pR);
+      }
       sg.position.set(sl.x, sl.y, 0.42);
       this.worldGroup.add(sg);
       this.slimeMeshes.set(sl.id, sg);
@@ -398,6 +455,37 @@ export class RunnerScene {
     this.badges.push({ sprite, life: 0, maxLife: 0.78 });
   }
 
+  /** Juicy rare blue coin effect: cyan sparkle burst + shockwave ring + floating +10 badge. */
+  blueCoinEffect(x: number, y: number): void {
+    this.burst(x, y, '#38bdf8', 12);
+    this.burst(x, y + 0.15, '#e0f2fe', 6);
+    this.shake(0.18, 0.16);
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.28, 0.54, 28),
+      new THREE.MeshBasicMaterial({
+        color: '#7dd3fc',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.95,
+      }),
+    );
+    ring.position.set(x, y, 0.55);
+    this.fxGroup.add(ring);
+    this.shockwaves.push({ mesh: ring, life: 0, maxLife: 0.45 });
+
+    const spriteMat = new THREE.SpriteMaterial({
+      map: getPlusTenTexture(),
+      transparent: true,
+      depthTest: false,
+    });
+    const sprite = new THREE.Sprite(spriteMat);
+    sprite.position.set(x, y + 0.65, 0.9);
+    sprite.scale.set(1.45, 0.82, 1);
+    this.fxGroup.add(sprite);
+    this.badges.push({ sprite, life: 0, maxLife: 0.88 });
+  }
+
   burst(x: number, y: number, color: string, count = 10): void {
     const mat = getPlasticMaterial(color, 0.22, 0.15, color, 0.2);
     const geo = new THREE.BoxGeometry(0.22, 0.22, 0.22);
@@ -432,7 +520,7 @@ export class RunnerScene {
       obj.position.set(ap.x + p.w / 2 + shake, ap.y + p.h / 2, zLayer);
     }
 
-    // Coin spin & gentle bob
+    // Coin spin, gentle bob & glowing blue halo pulse
     for (const stud of this.currentStretch.studs) {
       const mesh = this.studMeshes.get(stud.id);
       if (!mesh) continue;
@@ -440,12 +528,19 @@ export class RunnerScene {
         mesh.visible = false;
       } else {
         mesh.visible = true;
-        mesh.rotation.y = this.time * 2.6 + stud.x * 0.4;
+        mesh.rotation.y = this.time * (stud.kind === 'blue' ? 3.2 : 2.6) + stud.x * 0.4;
         mesh.position.y = stud.y + Math.sin(this.time * 3.5 + stud.x) * 0.12;
+        if (stud.kind === 'blue') {
+          const halo = mesh.getObjectByName('blue-halo');
+          if (halo) {
+            const pulse = 0.94 + Math.sin(this.time * 6 + stud.x) * 0.14;
+            halo.scale.set(pulse, pulse, 1);
+          }
+        }
       }
     }
 
-    // Slimes patrol / squish
+    // Enemies patrol / flap wings / squish
     for (const s of state.slimes) {
       const mesh = this.slimeMeshes.get(s.id);
       if (!mesh) continue;
@@ -455,6 +550,13 @@ export class RunnerScene {
         mesh.visible = s.squishTimer < 0.35;
       } else {
         mesh.scale.set(1, 1 + Math.sin(this.time * 8 + s.x) * 0.08, 1);
+        const wingL = mesh.getObjectByName('wing-l');
+        const wingR = mesh.getObjectByName('wing-r');
+        if (wingL && wingR) {
+          const flap = Math.sin(this.time * 18 + s.x) * 0.55;
+          wingL.rotation.z = flap;
+          wingR.rotation.z = -flap;
+        }
         mesh.visible = true;
       }
     }
@@ -466,17 +568,24 @@ export class RunnerScene {
       arrow.rotation.y = this.time * 2;
     }
 
-    // Minifig position & pose (clearly in front of recessed 2D upper-tier platforms!)
+    // Minifig position, vault somersault flip, & pose (clearly in front of recessed 2D upper-tier platforms!)
     if (pipeDiveProgress > 0 && this.currentStretch.endType === 'pipe') {
       const diveY = this.currentStretch.endY + 2.4 - pipeDiveProgress * 2.6;
       this.minifig.group.position.set(this.currentStretch.endX, diveY, 0.25);
       this.minifig.group.rotation.y = Math.PI * 0.2;
+      this.minifig.group.rotation.z = 0;
       this.minifig.setPose('pipe-in');
     } else {
       this.minifig.group.position.set(state.x, state.y, 0.56);
       const isWallSliding = state.wallSlideDir !== 0 && !state.grounded;
       this.minifig.group.rotation.y =
         state.facing === 1 ? Math.PI / 2 : -Math.PI / 2;
+      if (state.vaultTimer > 0) {
+        const progress = 1 - state.vaultTimer / 0.42;
+        this.minifig.group.rotation.z = -state.facing * progress * Math.PI * 2;
+      } else {
+        this.minifig.group.rotation.z = 0;
+      }
       this.minifig.setPose(
         state.respawnFreezeTimer > 0
           ? 'idle'

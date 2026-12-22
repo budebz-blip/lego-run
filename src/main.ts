@@ -482,11 +482,17 @@ function loop(ts: number): void {
         if (ev.type === 'stud') {
           levelEarnedStuds += ev.value;
           saveState({ ...save, studs: save.studs + ev.value });
-          scenes.runnerScene.burst(ev.x, ev.y, '#facc15', 7);
+          if (ev.kind === 'blue') {
+            scenes.runnerScene.blueCoinEffect(ev.x, ev.y);
+          } else {
+            scenes.runnerScene.burst(ev.x, ev.y, '#facc15', 7);
+          }
         } else if (ev.type === 'slime-bop') {
           levelEarnedStuds += ev.value;
           saveState({ ...save, studs: save.studs + ev.value });
           scenes.runnerScene.stompEffect(ev.x, ev.y, '#a855f7');
+        } else if (ev.type === 'vault') {
+          scenes.runnerScene.burst(ev.x, ev.y, '#f8fafc', 6);
         } else if (ev.type === 'double-jump') {
           scenes.runnerScene.burst(ev.x, ev.y + 0.1, '#bae6fd', 8);
         } else if (ev.type === 'wall-jump') {

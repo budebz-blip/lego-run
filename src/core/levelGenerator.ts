@@ -43,6 +43,10 @@ function addStudArc(
   }
 }
 
+function addBlueCoin(studs: RunnerStud[], id: string, x: number, y: number): void {
+  studs.push({ id, x, y, value: 10, kind: 'blue' });
+}
+
 function addStudGrid(
   studs: RunnerStud[],
   prefix: string,
@@ -52,18 +56,65 @@ function addStudGrid(
   rows: number,
   spacingX = 1.0,
   spacingY = 0.95,
+  blueCenter = false,
 ): void {
   let n = 0;
+  const centerR = Math.floor(rows / 2);
+  const centerC = Math.floor(cols / 2);
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
+      const isBlue = blueCenter && r === centerR && c === centerC;
       studs.push({
         id: `${prefix}-g-${n++}`,
         x: startX + c * spacingX,
         y: startY + r * spacingY,
-        value: 1,
+        value: isBlue ? 10 : 1,
+        kind: isBlue ? 'blue' : 'gold',
       });
     }
   }
+}
+
+/**
+ * Removes any messy overlapping coins or coins accidentally embedded inside solid walls/platforms.
+ * Always keeps rare blue coins (value 10) over nearby gold coins!
+ */
+function sanitizeStuds(studs: RunnerStud[], platforms: StretchPlatform[]): RunnerStud[] {
+  const ordered = [...studs].sort((a, b) => (b.kind === 'blue' ? 1 : 0) - (a.kind === 'blue' ? 1 : 0));
+  const kept: RunnerStud[] = [];
+  const minDistSq = 0.72 * 0.72;
+
+  for (const s of ordered) {
+    // Reject if embedded inside a wall, ceiling, or solid platform body
+    let blocked = false;
+    for (const p of platforms) {
+      if (p.kind === 'moving-x' || p.kind === 'moving-y') continue;
+      const pad = p.kind === 'wall' ? 0.28 : 0.12;
+      if (
+        s.x > p.x + pad &&
+        s.x < p.x + p.w - pad &&
+        s.y > p.y + pad &&
+        s.y < p.y + p.h - pad
+      ) {
+        blocked = true;
+        break;
+      }
+    }
+    if (blocked) continue;
+
+    // Reject if too close to an already-kept coin (no messy clumping!)
+    let overlaps = false;
+    for (const k of kept) {
+      const dx = s.x - k.x;
+      const dy = s.y - k.y;
+      if (dx * dx + dy * dy < minDistSq) {
+        overlaps = true;
+        break;
+      }
+    }
+    if (!overlaps) kept.push(s);
+  }
+  return kept;
 }
 
 /**
@@ -163,8 +214,8 @@ function addCaveShaft(
     { id: `${idPrefix}-cs-5`, x: (innerLeft + innerRight) * 0.5, y: floorTop + 8.6, value: 1 },
   );
 
-  // Reward coin grid on the upper exit terrace (Mario Run style!)
-  addStudGrid(studs, `${idPrefix}-cave-reward`, terraceX + 1.4, terraceY + 1.75, 4, 2, 1.05, 0.95);
+  // Organized 4×3 reward coin patch on the upper exit terrace (with rare glowing blue coin!)
+  addStudGrid(studs, `${idPrefix}-cave-reward`, terraceX + 1.5, terraceY + 1.8, 4, 3, 1.05, 0.95, true);
 
   return {
     exitX: terraceX + terraceW,
@@ -232,7 +283,7 @@ const WORLD_PLAYLISTS: Record<WorldId, SetPieceType[][]> = {
   ],
 };
 
-function addCoinDiamond(studs: RunnerStud[], prefix: string, cx: number, cy: number): void {
+function addCoinDiamond(studs: RunnerStud[], prefix: string, cx: number, cy: number, blueCenter = true): void {
   const offsets: [number, number][] = [
     [0, 1.8],
     [-0.95, 0.9],
@@ -243,7 +294,14 @@ function addCoinDiamond(studs: RunnerStud[], prefix: string, cx: number, cy: num
     [0, -0.9],
   ];
   offsets.forEach(([ox, oy], i) => {
-    studs.push({ id: `${prefix}-d-${i}`, x: cx + ox, y: cy + oy, value: 1 });
+    const isCenter = blueCenter && ox === 0 && oy === 0.9;
+    studs.push({
+      id: `${prefix}-d-${i}`,
+      x: cx + ox,
+      y: cy + oy,
+      value: isCenter ? 10 : 1,
+      kind: isCenter ? 'blue' : 'gold',
+    });
   });
 }
 
@@ -287,16 +345,17 @@ function addSetPiece(
     });
     addStudArc(studs, `${idPrefix}-csp-in`, startX + 0.2, baseX + 0.6, baseY + 1.9, 1.3, 3);
 
-    // Lower tunnel coin line + patrolling slime
-    addStudArc(studs, `${idPrefix}-csp-lt`, baseX + 2.2, baseX + 12.6, baseY + 1.75, 0.2, 4);
+    // Lower tunnel neat 2×2 patch + vaultable small slime
+    addStudGrid(studs, `${idPrefix}-csp-lt`, baseX + 2.8, baseY + 1.8, 2, 2, 1.0, 0.95);
     slimes.push({
       id: `${idPrefix}-csp-sl`,
-      x: baseX + 7.6,
+      x: baseX + 8.6,
       y: baseY + 1,
-      minX: baseX + 3.0,
-      maxX: baseX + 12.0,
+      minX: baseX + 5.6,
+      maxX: baseX + 12.6,
       speed: 1.05 + world * 0.14,
       dir: -1,
+      kind: 'small',
     });
 
     // Mid-height stone entry ledge -> long upper cavern gallery passage!
@@ -325,8 +384,22 @@ function addSetPiece(
       colorIndex: 2,
       tier: 'upper',
     });
-    addStudArc(studs, `${idPrefix}-csp-ua`, stepX + 1.0, galX + 0.8, stepY + 1.8, 1.5, 3);
-    addStudGrid(studs, `${idPrefix}-csp-ug`, galX + 1.6, galY + 1.65, 4, 2, 1.05, 0.9);
+    // Flying crystal bat patrolling above the gap into the gallery
+    slimes.push({
+      id: `${idPrefix}-csp-fly`,
+      x: galX - 0.9,
+      y: galY + 1.3,
+      minX: stepX + 1.6,
+      maxX: galX + 1.4,
+      speed: 1.2 + world * 0.12,
+      dir: 1,
+      kind: 'flying',
+      bobRange: 0.55,
+      bobSpeed: 2.8,
+      bobPhase: rng() * Math.PI * 2,
+    });
+    // Neat 3×2 coin patch with glowing blue center on the high gallery!
+    addStudGrid(studs, `${idPrefix}-csp-ug`, galX + 2.2, galY + 1.8, 3, 2, 1.05, 0.95, true);
 
     // Sculpted overhead cavern roof hanging above the upper passage
     platforms.push({
@@ -366,9 +439,28 @@ function addSetPiece(
         colorIndex: 3,
         tier: 'main',
       });
-      addStudArc(studs, `${idPrefix}-cvp-g${i}`, x + 0.2, px + 0.5, Math.max(y, nextY) + 1.85, 1.4, 3);
+      if (i === 0) {
+        addStudGrid(studs, `${idPrefix}-cvp-g${i}`, px + 1.0, nextY + 1.8, 2, 2, 1.0, 0.95);
+      } else {
+        addStudArc(studs, `${idPrefix}-cvp-g${i}`, x + 0.3, px + 0.6, Math.max(y, nextY) + 1.9, 1.3, 3);
+      }
       x = px + pd.w;
       y = nextY;
+    });
+
+    // Flying bat hovering between the middle pillars (fun stomp boost to the upper passage!)
+    slimes.push({
+      id: `${idPrefix}-cvp-fly`,
+      x: startPillarX + 6.5,
+      y: clampY(startY + 2.9),
+      minX: startPillarX + 3.6,
+      maxX: startPillarX + 9.4,
+      speed: 1.3 + world * 0.12,
+      dir: -1,
+      kind: 'flying',
+      bobRange: 0.5,
+      bobSpeed: 2.5,
+      bobPhase: rng() * Math.PI * 2,
     });
 
     // High subterranean skyway passage spanning across the chasm!
@@ -385,7 +477,7 @@ function addSetPiece(
       colorIndex: 2,
       tier: 'upper',
     });
-    addCoinDiamond(studs, `${idPrefix}-cvp-dia`, highX + highW * 0.5, highY + 2.35);
+    addCoinDiamond(studs, `${idPrefix}-cvp-dia`, highX + highW * 0.5, highY + 2.25, true);
 
     // Overhead vaulted cave roof
     platforms.push({
@@ -480,9 +572,9 @@ function addSetPiece(
       tier: 'upper',
     });
     addStudArc(studs, `${idPrefix}-td-ua2`, u1X + u1W - 0.3, u2X + 0.5, u1Y + 1.8, 1.4, 3);
-    addStudGrid(studs, `${idPrefix}-td-ug2`, u2X + 1.1, u2Y + 1.7, 3, 2, 1.0, 0.9);
+    addStudGrid(studs, `${idPrefix}-td-ug2`, u2X + 1.2, u2Y + 1.75, 3, 2, 1.05, 0.95, true);
 
-    // Two patrolling brick slimes on the lower lane for exciting risk/reward!
+    // Front: small vaultable slime (run right through to front-flip somersault!)
     slimes.push({
       id: `${idPrefix}-td-sl1`,
       x: baseX + 5.2,
@@ -491,18 +583,35 @@ function addSetPiece(
       maxX: baseX + 6.8,
       speed: 1.0 + world * 0.14,
       dir: -1,
+      kind: 'small',
     });
+    // Back: big heavy brick brute (hurts on side contact!)
     if (world >= 2) {
       slimes.push({
         id: `${idPrefix}-td-sl2`,
         x: baseX + 11.4,
         y: baseY + 1,
-        minX: baseX + 8.2,
+        minX: baseX + 8.4,
         maxX: baseX + 13.0,
-        speed: 1.15 + world * 0.14,
+        speed: 0.95 + world * 0.12,
         dir: 1,
+        kind: 'big',
       });
     }
+    // Mid-air flying winged bot patrolling between upper decks!
+    slimes.push({
+      id: `${idPrefix}-td-fly`,
+      x: baseX + 7.1,
+      y: u1Y + 1.65,
+      minX: u1X + 2.8,
+      maxX: u2X + 1.4,
+      speed: 1.25 + world * 0.1,
+      dir: -1,
+      kind: 'flying',
+      bobRange: 0.5,
+      bobSpeed: 2.6,
+      bobPhase: rng() * Math.PI * 2,
+    });
     return { exitX: baseX + baseW, exitY: baseY };
   }
 
@@ -535,7 +644,21 @@ function addSetPiece(
       colorIndex: 1,
       tier: 'main',
     });
-    addStudArc(studs, `${idPrefix}-bg-lt`, lowX + 1.5, lowX + lowW - 1.5, spr1Y + 1.6, 0.35, 3);
+    addStudGrid(studs, `${idPrefix}-bg-lt`, lowX + 2.8, spr1Y + 1.65, 3, 2, 1.0, 0.9);
+    // Cute flying bot hovering low on the ground lane (fun stomp bounce!)
+    slimes.push({
+      id: `${idPrefix}-bg-fly`,
+      x: lowX + 7.2,
+      y: spr1Y + 1.9,
+      minX: lowX + 4.8,
+      maxX: lowX + lowW - 1.0,
+      speed: 1.15 + world * 0.1,
+      dir: -1,
+      kind: 'flying',
+      bobRange: 0.45,
+      bobSpeed: 2.5,
+      bobPhase: rng() * Math.PI * 2,
+    });
 
     // High sky terrace reached cleanly by the spring pad!
     const skyX = spr1X + 4.4;
@@ -552,7 +675,7 @@ function addSetPiece(
       tier: 'upper',
     });
     addStudArc(studs, `${idPrefix}-bg-arc`, spr1X + 1.6, skyX + 1.4, spr1Y + 3.0, 2.0, 4);
-    addCoinDiamond(studs, `${idPrefix}-bg-dia`, skyX + skyW * 0.52, skyY + 2.5);
+    addCoinDiamond(studs, `${idPrefix}-bg-dia`, skyX + skyW * 0.52, skyY + 2.3, true);
 
     return { exitX: lowX + lowW, exitY: spr1Y - 0.2 };
   }
@@ -606,7 +729,7 @@ function addSetPiece(
 
     addStudArc(studs, `${idPrefix}-pr-a1`, baseX + 0.8, midX + 1.0, baseY + 1.9, 1.5, 3);
     addStudArc(studs, `${idPrefix}-pr-a2`, midX + 0.8, topX + 0.8, midY + 1.7, 1.4, 3);
-    addStudGrid(studs, `${idPrefix}-pr-top`, topX + 0.9, topY + 1.65, 3, 2, 1.0, 0.9);
+    addStudGrid(studs, `${idPrefix}-pr-top`, topX + 1.0, topY + 1.75, 3, 2, 1.05, 0.95, true);
 
     slimes.push({
       id: `${idPrefix}-pr-sl`,
@@ -614,8 +737,9 @@ function addSetPiece(
       y: baseY + 1,
       minX: baseX + 2.0,
       maxX: baseX + baseW - 2.0,
-      speed: 1.0 + world * 0.15,
+      speed: 0.95 + world * 0.14,
       dir: rng() < 0.5 ? 1 : -1,
+      kind: 'big',
     });
     return { exitX: baseX + baseW, exitY: baseY };
   }
@@ -876,6 +1000,12 @@ function buildStretch(
     });
   }
   addStudArc(studs, 'end', cursorX + 0.3, endPlatX + 0.6, Math.max(cursorY, endPlatY) + 1.9, 1.3, 3);
+  // Reward a crisp 2×2 coin patch leading into the finish!
+  addStudGrid(studs, 'end-patch', endPlatX + 1.6, endPlatY + 1.85, 2, 2, 1.0, 0.95);
+  // Guarantee every stretch has at least one rare glowing blue coin (worth 10)
+  if (!studs.some((s) => s.kind === 'blue')) {
+    addBlueCoin(studs, `w${world}l${levelNumber}s${stretchIndex}-bonus-blue`, endPlatX + 2.1, endPlatY + 4.0);
+  }
 
   return {
     index: stretchIndex,
@@ -883,7 +1013,7 @@ function buildStretch(
     spawnX: 0,
     spawnY: 1,
     platforms,
-    studs,
+    studs: sanitizeStuds(studs, platforms),
     slimes,
     caveZones: caveZones.length > 0 ? caveZones : undefined,
     isFullCave: isFullCave || undefined,

@@ -82,31 +82,57 @@ describe('physics', () => {
     expect(state.vy).toBeGreaterThan(PHYSICS_CONSTANTS.jumpVelocity);
   });
 
-  it('distinguishes slime top-bop from side-hit heart loss', () => {
-    const stretch = makeStretch({
-      slimes: [{ id: 's1', x: 1, y: 1, minX: 0, maxX: 5, speed: 0, dir: 1 }],
+  it('vaults over small enemies, takes damage from big/flying sides, and stomps from above', () => {
+    // Small enemy: top stomp = +5, side run = somersault vault (no hurt!)
+    const smallStretch = makeStretch({
+      slimes: [{ id: 's1', x: 1, y: 1, minX: 0, maxX: 5, speed: 0, dir: 1, kind: 'small' }],
     });
-    // Top bop
-    const bopState = createRunnerState(stretch);
+    const bopState = createRunnerState(smallStretch);
     bopState.x = 1;
     bopState.y = 1.65;
     bopState.vy = -5;
     bopState.grounded = false;
-    const bopEvs = stepRunner(bopState, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    const bopEvs = stepRunner(bopState, smallStretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
     expect(bopEvs.some((e) => e.type === 'slime-bop')).toBe(true);
     expect(bopState.hearts).toBe(3);
     expect(bopState.runStuds).toBe(5);
 
-    // Side hit
-    const hitState = createRunnerState(stretch);
-    hitState.x = 0.7;
+    const vaultState = createRunnerState(smallStretch);
+    vaultState.x = 0.7;
+    vaultState.y = 1;
+    vaultState.vy = 0;
+    vaultState.grounded = true;
+    const vaultEvs = stepRunner(vaultState, smallStretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    expect(vaultEvs.some((e) => e.type === 'vault')).toBe(true);
+    expect(vaultState.hearts).toBe(3);
+    expect(vaultState.vaultTimer).toBeGreaterThan(0);
+
+    // Big enemy: side hit hurts (-1 heart)
+    const bigStretch = makeStretch({
+      slimes: [{ id: 'b1', x: 1, y: 1, minX: 0, maxX: 5, speed: 0, dir: 1, kind: 'big' }],
+    });
+    const hitState = createRunnerState(bigStretch);
+    hitState.x = 0.6;
     hitState.y = 1;
     hitState.vy = 0;
     hitState.grounded = true;
-    const hitEvs = stepRunner(hitState, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    const hitEvs = stepRunner(hitState, bigStretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
     expect(hitEvs.some((e) => e.type === 'hurt')).toBe(true);
     expect(hitState.hearts).toBe(2);
     expect(hitState.invulnTimer).toBeGreaterThan(0);
+
+    // Flying enemy: stomp from above bounces cleanly (+5)
+    const flyStretch = makeStretch({
+      slimes: [{ id: 'f1', x: 1, y: 3, minX: 0, maxX: 5, speed: 0, dir: 1, kind: 'flying', bobRange: 0 }],
+    });
+    const flyStomp = createRunnerState(flyStretch);
+    flyStomp.x = 1;
+    flyStomp.y = 3.6;
+    flyStomp.vy = -5;
+    flyStomp.grounded = false;
+    const flyEvs = stepRunner(flyStomp, flyStretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    expect(flyEvs.some((e) => e.type === 'slime-bop')).toBe(true);
+    expect(flyStomp.hearts).toBe(3);
   });
 
   it('handles 3-heart arcade gap falls and preserves collected run studs', () => {

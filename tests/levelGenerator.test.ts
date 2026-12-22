@@ -80,4 +80,34 @@ describe('levelGenerator', () => {
       }
     }
   });
+
+  it('places rare blue coins (worth 10) with no overlapping coin clumps and includes small, big, and flying enemies', () => {
+    let sawSmall = false;
+    let sawBig = false;
+    let sawFlying = false;
+    for (const lvl of ALL_LEVELS) {
+      for (const s of lvl.stretches) {
+        const blues = s.studs.filter((st) => st.kind === 'blue');
+        expect(blues.length, `${lvl.id} stretch ${s.index} should have at least 1 blue coin`).toBeGreaterThanOrEqual(1);
+        for (const b of blues) expect(b.value).toBe(10);
+
+        for (let i = 0; i < s.studs.length; i++) {
+          for (let j = i + 1; j < s.studs.length; j++) {
+            const dx = s.studs[i].x - s.studs[j].x;
+            const dy = s.studs[i].y - s.studs[j].y;
+            expect(dx * dx + dy * dy).toBeGreaterThanOrEqual(0.71 * 0.71);
+          }
+        }
+
+        for (const sl of s.slimes) {
+          if ((sl.kind ?? 'small') === 'small') sawSmall = true;
+          if (sl.kind === 'big') sawBig = true;
+          if (sl.kind === 'flying') sawFlying = true;
+        }
+      }
+    }
+    expect(sawSmall).toBe(true);
+    expect(sawBig).toBe(true);
+    expect(sawFlying).toBe(true);
+  });
 });

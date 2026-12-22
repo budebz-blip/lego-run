@@ -166,12 +166,17 @@ export interface CaveZone {
   h: number;
 }
 
+export type StudKind = 'gold' | 'blue';
+
 export interface RunnerStud {
   id: string;
   x: number;
   y: number;
   value: number;
+  kind?: StudKind;
 }
+
+export type EnemyKind = 'small' | 'big' | 'flying';
 
 export interface RunnerSlime {
   id: string;
@@ -181,6 +186,10 @@ export interface RunnerSlime {
   maxX: number;
   speed: number;
   dir: 1 | -1;
+  kind?: EnemyKind;
+  bobRange?: number;
+  bobSpeed?: number;
+  bobPhase?: number;
 }
 
 export interface RunnerStretch {
@@ -277,6 +286,7 @@ export interface RunnerState {
   coyoteTimer: number;
   jumpBufferTimer: number;
   airJumpsLeft: number;
+  vaultTimer: number;
   hearts: number;
   maxHearts: number;
   invulnTimer: number;
@@ -297,8 +307,9 @@ export type RunnerEvent =
   | { type: 'double-jump'; x: number; y: number }
   | { type: 'wall-jump'; x: number; y: number; dir: 1 | -1 }
   | { type: 'spring' }
-  | { type: 'stud'; id: string; value: number; x: number; y: number }
+  | { type: 'stud'; id: string; value: number; x: number; y: number; kind?: StudKind }
   | { type: 'slime-bop'; id: string; value: number; x: number; y: number }
+  | { type: 'vault'; id: string; x: number; y: number }
   | { type: 'hurt'; heartsLeft: number; reason: 'gap' | 'slime' }
   | { type: 'respawn'; x: number; y: number }
   | { type: 'game-over' }
