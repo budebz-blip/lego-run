@@ -269,15 +269,15 @@ function buildMinifigArm(shirtMat: THREE.Material, skinMat: THREE.Material, side
   const quat = new THREE.Quaternion().setFromUnitVectors(upVec, data.cuffTangent);
 
   const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.046, 0.11, 20), skinMat);
-  wrist.position.copy(data.cuffPoint).addScaledVector(data.cuffTangent, 0.025);
+  wrist.position.copy(data.cuffPoint).addScaledVector(data.cuffTangent, 0.03);
   wrist.quaternion.copy(quat);
   wrist.castShadow = true;
   armGroup.add(wrist);
 
+  // Use the exact forearm cuff quaternion so the C-claw continues the forearm axis with zero kink!
   const claw = new THREE.Mesh(sharedHandGeo, skinMat);
-  claw.position.copy(data.cuffPoint).addScaledVector(data.cuffTangent, 0.102);
-  claw.rotation.z = side * 0.22;
-  claw.rotation.x = -0.14;
+  claw.position.copy(data.cuffPoint).addScaledVector(data.cuffTangent, 0.115);
+  claw.quaternion.copy(quat);
   claw.castShadow = true;
   armGroup.add(claw);
 
