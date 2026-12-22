@@ -33,11 +33,14 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #1e3a8a;
+  background: radial-gradient(circle at top, #1e3a8a 0%, #0f172a 75%);
   font-family: var(--font-display);
   color: var(--brick-ink);
   user-select: none;
   -webkit-user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 #app {
@@ -45,10 +48,25 @@ body {
   width: 100vw;
   height: 100dvh;
   overflow: hidden;
+  background: #1e3a8a;
+}
+
+/* On desktop / wide landscape screens, frame the game as a realistic vertical phone viewport! */
+@media (min-width: 600px) and (min-aspect-ratio: 1 / 1) {
+  #app {
+    width: min(430px, 92vw);
+    height: min(900px, 96dvh);
+    aspect-ratio: 9 / 19;
+    border-radius: 36px;
+    border: 8px solid #1e293b;
+    box-shadow:
+      0 0 0 2px #475569,
+      0 24px 64px rgba(0, 0, 0, 0.55);
+  }
 }
 
 #game-canvas {
-  position: fixed;
+  position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
@@ -57,7 +75,7 @@ body {
 }
 
 #ui-root {
-  position: fixed;
+  position: absolute;
   inset: 0;
   pointer-events: none;
   display: flex;
@@ -72,7 +90,7 @@ body {
 
 /* Iris pipe wipe transition */
 #iris-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 40;
   pointer-events: none;
@@ -196,28 +214,29 @@ body {
   flex-shrink: 0;
 }
 
-/* Title overlay */
+/* Title overlay — portrait friendly! Card sits cleanly below the 3D minifigure */
 .title-screen {
   position: relative;
   width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  justify-content: center;
-  padding: 20px clamp(20px, 6vw, 60px);
+  align-items: center;
+  justify-content: flex-end;
+  padding: 24px 18px clamp(28px, 6dvh, 52px);
   pointer-events: none;
 }
 
 .title-card {
   pointer-events: auto;
-  background: rgba(255, 255, 255, 0.9);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(254, 249, 195, 0.96));
   border: 4px solid #1e3a8a;
-  border-radius: 24px;
-  padding: 20px 26px;
-  box-shadow: 0 10px 0 rgba(15, 23, 42, 0.28);
+  border-radius: 26px;
+  padding: 18px 22px;
+  box-shadow: 0 9px 0 rgba(15, 23, 42, 0.28);
   text-align: center;
-  max-width: min(360px, 58vw);
+  width: 100%;
+  max-width: 340px;
 }
 
 .game-logo {
@@ -515,8 +534,8 @@ body {
 }
 
 .tap-hint {
-  position: fixed;
-  bottom: 14px;
+  position: absolute;
+  bottom: 22px;
   left: 50%;
   transform: translateX(-50%);
   background: rgba(15, 23, 42, 0.72);
@@ -530,8 +549,8 @@ body {
 }
 
 .respawn-countdown {
-  position: fixed;
-  top: 42%;
+  position: absolute;
+  top: 40%;
   left: 50%;
   transform: translate(-50%, -50%);
   width: 96px;
@@ -566,23 +585,23 @@ body {
   100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
 }
 
-/* Puzzle room overlay — framed right inside the 3D brick diorama */
+/* Puzzle room overlay — gorgeous vertical Mario-Run card floating above the live 3D minifigure! */
 .puzzle-layout {
   width: 100%;
   height: 100%;
-  display: grid;
-  grid-template-columns: minmax(110px, 22%) 1fr;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 8px 14px 10px;
+  justify-content: flex-start;
+  padding: 62px 12px 18px;
   pointer-events: none;
 }
 
 .puzzle-topbar {
-  position: fixed;
-  top: calc(var(--safe-top) + 8px);
-  left: calc(var(--safe-left) + 10px);
-  right: calc(var(--safe-right) + 10px);
+  position: absolute;
+  top: calc(var(--safe-top) + 10px);
+  left: calc(var(--safe-left) + 12px);
+  right: calc(var(--safe-right) + 12px);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -596,45 +615,71 @@ body {
 
 .puzzle-board {
   pointer-events: auto;
-  grid-column: 2;
-  background: var(--brick-panel);
-  border: 4px solid var(--brick-border);
-  border-radius: 22px;
-  box-shadow: 0 8px 0 rgba(15, 23, 42, 0.34);
-  padding: 12px 16px;
-  max-height: calc(100dvh - 76px);
-  max-width: 720px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(254, 243, 199, 0.95) 100%);
+  border: 4px solid #f59e0b;
+  border-radius: 28px;
+  box-shadow:
+    inset 0 4px 0 rgba(255, 255, 255, 0.9),
+    0 10px 0 rgba(180, 83, 9, 0.45),
+    0 18px 36px rgba(15, 23, 42, 0.4);
+  padding: 14px 14px 18px;
+  max-height: 68%;
+  max-width: 400px;
   width: 100%;
-  justify-self: center;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 12px;
   overflow: hidden;
+  position: relative;
+}
+
+.puzzle-board::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 22%;
+  right: 22%;
+  height: 6px;
+  border-radius: 999px;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(245, 158, 11, 0.32) 0px,
+    rgba(245, 158, 11, 0.32) 18px,
+    transparent 18px,
+    transparent 28px
+  );
 }
 
 .puzzle-header-label {
-  font-size: 13px;
+  font-size: 20px;
   font-weight: 900;
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
+  letter-spacing: 1px;
   color: #92400e;
-  margin: 0;
+  background: rgba(254, 243, 199, 0.95);
+  border: 2.5px solid #fbbf24;
+  border-radius: 999px;
+  padding: 4px 14px;
+  margin: 4px 0 0;
+  box-shadow: 0 3px 0 rgba(180, 83, 9, 0.16);
 }
 
 .word-pic-frame {
-  width: clamp(86px, 20dvh, 132px);
-  height: clamp(86px, 20dvh, 132px);
-  border-radius: 16px;
+  width: clamp(104px, 18dvh, 142px);
+  height: clamp(104px, 18dvh, 142px);
+  border-radius: 22px;
   background: #ffffff;
-  border: 3.5px solid #94a3b8;
-  box-shadow: 0 4px 0 rgba(15, 23, 42, 0.14);
+  border: 4px solid #38bdf8;
+  box-shadow:
+    inset 0 3px 0 rgba(255, 255, 255, 0.9),
+    0 6px 0 rgba(2, 132, 199, 0.28);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 6px;
   flex-shrink: 0;
+  overflow: hidden;
 }
 
 .word-pic-frame img,
@@ -826,9 +871,12 @@ body {
 }
 
 .choice-card.pic-card {
-  width: clamp(88px, 19dvh, 118px);
-  height: clamp(88px, 19dvh, 118px);
+  width: clamp(92px, 24vw, 118px);
+  height: clamp(92px, 24vw, 118px);
   padding: 6px;
+  border-radius: 20px;
+  border-color: #cbd5e1;
+  overflow: hidden;
 }
 
 .choice-card.pic-card svg,
@@ -879,20 +927,20 @@ body {
   animation: popIn 0.3s ease;
 }
 
-/* Studio UI */
+/* Studio UI — portrait vertical stack! Minifigure shines in top half, sleek panel at bottom */
 .studio-screen {
   width: 100%;
   height: 100%;
-  display: grid;
-  grid-template-columns: minmax(180px, 40%) 1fr;
-  padding: 10px 14px;
-  gap: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 12px 10px 14px;
   pointer-events: none;
 }
 
 .studio-topbar {
-  position: fixed;
-  top: calc(var(--safe-top) + 8px);
+  position: absolute;
+  top: calc(var(--safe-top) + 10px);
   left: calc(var(--safe-left) + 12px);
   right: calc(var(--safe-right) + 12px);
   display: flex;
@@ -907,19 +955,17 @@ body {
 }
 
 .studio-panel {
-  grid-column: 2;
-  align-self: center;
   pointer-events: auto;
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.95);
   border: 4px solid #1e3a8a;
-  border-radius: 22px;
+  border-radius: 24px;
   box-shadow: 0 8px 0 rgba(15, 23, 42, 0.28);
   padding: 10px 12px;
-  max-height: calc(100dvh - 76px);
+  height: 46%;
+  max-height: 360px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-top: 40px;
 }
 
 .studio-tabs {
@@ -974,10 +1020,10 @@ body {
 
 .studio-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(94px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
   gap: 8px;
   overflow-y: auto;
-  max-height: calc(100dvh - 205px);
+  flex: 1;
   padding-right: 2px;
 }
 
@@ -1020,22 +1066,22 @@ body {
 }
 
 .studio-spin-hint {
-  position: fixed;
-  bottom: 14px;
-  left: 20%;
+  position: absolute;
+  top: 47%;
+  left: 50%;
   transform: translateX(-50%);
-  background: rgba(15, 23, 42, 0.65);
+  background: rgba(15, 23, 42, 0.58);
   color: #fff;
-  padding: 4px 12px;
+  padding: 3px 12px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
   pointer-events: none;
 }
 
 /* Modal overlay (level complete / game over) */
 .modal-backdrop {
-  position: fixed;
+  position: absolute;
   inset: 0;
   background: rgba(15, 23, 42, 0.56);
   display: flex;

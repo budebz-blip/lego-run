@@ -612,7 +612,12 @@ export class WorldMapScene {
     desiredFocus.z = THREE.MathUtils.clamp(desiredFocus.z * 0.45 + this.manualPanZ, -3.5, 3.5);
     this.camFocus.lerp(desiredFocus, Math.min(1, dt * 5.2));
 
-    this.camera.position.set(this.camFocus.x, 14.5, this.camFocus.z + 13.8);
+    const portrait = this.camera.aspect < 0.85;
+    this.camera.position.set(
+      this.camFocus.x,
+      portrait ? 17.5 : 14.5,
+      this.camFocus.z + (portrait ? 17.2 : 13.8),
+    );
     this.camera.lookAt(this.camFocus.x, 0.3, this.camFocus.z - 0.5);
   }
 }

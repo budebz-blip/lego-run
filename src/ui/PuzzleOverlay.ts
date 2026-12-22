@@ -10,6 +10,15 @@ import type {
 import { getWordIconSvg } from '../core/wordIcons';
 import { escapeHtml, renderFrenchWordHtml } from './wordMarkup';
 
+export const NANO_WORD_ART = new Set(['lune', 'riz', 'jus', 'lama', 'fil']);
+
+export function renderWordPicture(wordId: string): string {
+  if (NANO_WORD_ART.has(wordId)) {
+    return `<img src="./images/words/${wordId}.jpg" alt="" draggable="false" style="width:100%;height:100%;object-fit:cover;border-radius:12px;" />`;
+  }
+  return getWordIconSvg(wordId);
+}
+
 export interface PuzzleOverlayCallbacks {
   onCorrectSnap: () => void;
   onMistake: () => void;
@@ -149,7 +158,7 @@ function mountReadToPicture(
     .map(
       (c, i) => `
       <button class="choice-card pic-card" data-idx="${i}" data-target="${c.isTarget}">
-        ${getWordIconSvg(c.wordId)}
+        ${renderWordPicture(c.wordId)}
       </button>`,
     )
     .join('');
@@ -199,7 +208,7 @@ function mountPictureToWord(
 
   board.innerHTML = `
     <p class="puzzle-header-label" style="font-size:20px;">🖼️ ➔</p>
-    <div class="word-pic-frame">${getWordIconSvg(puzzle.target.id)}</div>
+    <div class="word-pic-frame">${renderWordPicture(puzzle.target.id)}</div>
     <div class="choices-grid">${cards}</div>
   `;
 
@@ -336,7 +345,7 @@ function mountGraphemeScramble(
   board.innerHTML = `
     <p class="puzzle-header-label" style="font-size:20px;">🖼️ ➔ 🧩</p>
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:center;">
-      <div class="word-pic-frame">${getWordIconSvg(puzzle.target.id)}</div>
+      <div class="word-pic-frame">${renderWordPicture(puzzle.target.id)}</div>
       <div class="slots-row" id="gs-slots">${slotsHtml}</div>
     </div>
     <div class="bricks-tray" id="gs-tray">${bricksHtml}</div>
@@ -412,7 +421,7 @@ function mountSyllableBuilder(
   board.innerHTML = `
     <p class="puzzle-header-label" style="font-size:20px;">🧩 + 🧩</p>
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:center;">
-      <div class="word-pic-frame">${getWordIconSvg(puzzle.target.id)}</div>
+      <div class="word-pic-frame">${renderWordPicture(puzzle.target.id)}</div>
       <div class="slots-row">${slotsHtml}</div>
     </div>
     <div class="bricks-tray" id="sb-tray">${bricksHtml}</div>
@@ -488,7 +497,7 @@ function mountMissingBrick(
   board.innerHTML = `
     <p class="puzzle-header-label" style="font-size:20px;">❓</p>
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:center;">
-      <div class="word-pic-frame">${getWordIconSvg(puzzle.target.id)}</div>
+      <div class="word-pic-frame">${renderWordPicture(puzzle.target.id)}</div>
       <div class="slots-row">${slotsHtml}</div>
     </div>
     <div class="bricks-tray">${optionsHtml}</div>
@@ -543,8 +552,8 @@ function mountWordMatch(
   const picsHtml = puzzle.shuffledPictures
     .map(
       (p) => `
-      <button class="choice-card pic-card" data-pic-id="${p.wordId}" style="width:86px;height:78px;">
-        ${getWordIconSvg(p.wordId)}
+      <button class="choice-card pic-card" data-pic-id="${p.wordId}" style="width:94px;height:88px;">
+        ${renderWordPicture(p.wordId)}
       </button>`,
     )
     .join('');

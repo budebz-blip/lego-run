@@ -40,8 +40,10 @@ export class SceneManager {
 
   setMode(mode: ActiveSceneMode): void {
     this.mode = mode;
-    if (mode === 'title') this.studioScene.setFraming('title');
-    if (mode === 'studio') this.studioScene.setFraming('studio');
+    const appEl = document.getElementById('app');
+    const portrait = appEl ? appEl.clientWidth / Math.max(1, appEl.clientHeight) < 0.85 : false;
+    if (mode === 'title') this.studioScene.setFraming('title', portrait);
+    if (mode === 'studio') this.studioScene.setFraming('studio', portrait);
   }
 
   getMode(): ActiveSceneMode {
@@ -81,16 +83,28 @@ export class SceneManager {
   }
 
   resize(): void {
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
+    const appEl = document.getElementById('app');
+    const rect = appEl ? appEl.getBoundingClientRect() : null;
+    const w = Math.max(1, Math.floor(rect ? rect.width : window.innerWidth));
+    const h = Math.max(1, Math.floor(rect ? rect.height : window.innerHeight));
     this.renderer.setSize(w, h, false);
     const aspect = w / h;
+    const portrait = aspect < 0.85;
+
+    this.runnerScene.camera.fov = portrait ? 52 : 42;
     this.runnerScene.camera.aspect = aspect;
     this.runnerScene.camera.updateProjectionMatrix();
+
+    this.puzzleRoomScene.camera.fov = portrait ? 48 : 42;
     this.puzzleRoomScene.camera.aspect = aspect;
     this.puzzleRoomScene.camera.updateProjectionMatrix();
+
+    this.studioScene.camera.fov = portrait ? 42 : 36;
     this.studioScene.camera.aspect = aspect;
     this.studioScene.camera.updateProjectionMatrix();
+    this.studioScene.setFraming(this.mode === 'studio' ? 'studio' : 'title', portrait);
+
+    this.worldMapScene.camera.fov = portrait ? 50 : 40;
     this.worldMapScene.camera.aspect = aspect;
     this.worldMapScene.camera.updateProjectionMatrix();
   }

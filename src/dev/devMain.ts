@@ -13,7 +13,6 @@ import type {
   WorldId,
 } from '../core/types';
 import { getWordById, getWordsForWorld, WORD_BANK } from '../core/wordBank';
-import { getWordIconSvg } from '../core/wordIcons';
 import {
   applyStudioEnvironment,
   createBrickBlock,
@@ -28,7 +27,7 @@ import { createDefaultSave } from '../core/storage';
 import { PuzzleRoomScene } from '../engine/PuzzleRoomScene';
 import { RunnerScene } from '../engine/RunnerScene';
 import { WorldMapScene } from '../engine/WorldMapScene';
-import { renderPuzzleOverlay } from '../ui/PuzzleOverlay';
+import { renderPuzzleOverlay, renderWordPicture } from '../ui/PuzzleOverlay';
 import { escapeHtml, renderFrenchWordHtml } from '../ui/wordMarkup';
 import '../styles/main.css';
 import './dev.css';
@@ -446,7 +445,7 @@ function renderWordGallery(words: WordEntry[], title: string, subtitle: string):
   for (const w of words) {
     const tile = document.createElement('button');
     tile.className = 'gallery-tile';
-    tile.innerHTML = `${getWordIconSvg(w.id)}<div style="font-weight:900;font-size:15px;">${escapeHtml(w.word)}</div><div style="font-size:11px;color:#94a3b8;">M${w.world} · ${escapeHtml(w.graphemes.join('·'))}</div>`;
+    tile.innerHTML = `<div style="width:84px;height:84px;margin:0 auto 6px;">${renderWordPicture(w.id)}</div><div style="font-weight:900;font-size:15px;">${escapeHtml(w.word)}</div><div style="font-size:11px;color:#94a3b8;">M${w.world} · ${escapeHtml(w.graphemes.join('·'))}</div>`;
     tile.addEventListener('click', () => select({ kind: 'word', wordId: w.id }));
     grid.appendChild(tile);
   }
@@ -473,7 +472,7 @@ function renderWordDetail(word: WordEntry): void {
     </div>
     <div class="dev-card">
       <div class="word-detail-grid">
-        <div class="word-big-svg">${getWordIconSvg(word.id)}</div>
+        <div class="word-big-svg">${renderWordPicture(word.id)}</div>
         <div class="meta-table">
           <div class="meta-label">Affichage en jeu</div>
           <div><span style="background:#fff;padding:6px 14px;border-radius:10px;display:inline-block;">${scaffold}</span></div>

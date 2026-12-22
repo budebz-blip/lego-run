@@ -371,12 +371,15 @@ export class RunnerScene {
       Math.floor(state.invulnTimer * 16) % 2 === 0;
     this.minifig.update(dt);
 
-    // Smooth look-ahead side-view 2.5D camera (skipped when dev view OrbitControls owns the camera)
+    // Smooth look-ahead side-view 2.5D camera (pulled back gently in portrait so upcoming gaps stay super visible!)
     if (followCamera) {
-      const targetCamX = state.x + 4.4;
-      const targetCamY = Math.max(3.6, state.y + 3.0);
+      const portrait = this.camera.aspect < 0.85;
+      const targetCamX = state.x + (portrait ? 3.0 : 4.4);
+      const targetCamY = Math.max(portrait ? 3.9 : 3.6, state.y + (portrait ? 2.8 : 3.0));
+      const targetCamZ = portrait ? 23.0 : 16.5;
       this.camera.position.x += (targetCamX - this.camera.position.x) * Math.min(1, dt * 6);
       this.camera.position.y += (targetCamY - this.camera.position.y) * Math.min(1, dt * 4);
+      this.camera.position.z += (targetCamZ - this.camera.position.z) * Math.min(1, dt * 4);
       let sx = 0;
       let sy = 0;
       if (this.shakeTimer > 0) {
@@ -385,7 +388,11 @@ export class RunnerScene {
         sx = (Math.random() - 0.5) * mag;
         sy = (Math.random() - 0.5) * mag;
       }
-      this.camera.lookAt(this.camera.position.x + 0.6 + sx, this.camera.position.y - 2.3 + sy, 0);
+      this.camera.lookAt(
+        this.camera.position.x + (portrait ? 1.1 : 0.6) + sx,
+        this.camera.position.y - (portrait ? 2.4 : 2.3) + sy,
+        0,
+      );
     }
 
     // Place parallax backdrop perpendicular to camera filling 100% of viewport (cover mode, zero gap under/above!)
