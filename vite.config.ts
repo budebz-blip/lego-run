@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
@@ -14,6 +15,12 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 800,
+    rollupOptions: {
+      input: {
+        main: resolve(__dirname, 'index.html'),
+        dev: resolve(__dirname, 'dev.html'),
+      },
+    },
   },
   test: {
     environment: 'node',

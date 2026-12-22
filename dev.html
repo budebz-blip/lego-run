@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Brique Lecture — Dev View</title>
+  </head>
+  <body class="dev-body">
+    <div class="dev-shell">
+      <aside class="dev-sidebar">
+        <div class="dev-brand">
+          <span class="dev-badge">DEV</span>
+          <strong>Brique Lecture</strong>
+        </div>
+        <div class="dev-search-wrap">
+          <input id="dev-search" class="dev-search" type="search" placeholder="Filtrer (mot, pièce, puzzle)..." />
+        </div>
+        <nav id="dev-tree" class="dev-tree" aria-label="Explorateur dev"></nav>
+      </aside>
+      <main id="dev-main" class="dev-main"></main>
+    </div>
+    <script type="module" src="/src/dev/devMain.ts"></script>
+  </body>
+</html>
