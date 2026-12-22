@@ -1024,8 +1024,42 @@ export function createLayeredPlatform2D(
   world: number,
   kind: 'solid' | 'spring' | 'moving-x' | 'moving-y' | 'crumble' | 'pipe-base' | 'wall' = 'solid',
   isUpperTier = false,
+  baseRenderOrder = 0,
 ): THREE.Group {
   const group = new THREE.Group();
+
+  // Upper-tier platforms get a subtle recessed stone skirt descending slightly behind the lane
+  // so they read as elevated hills/walls behind the runner rather than thin floating bars!
+  if (isUpperTier && kind === 'solid') {
+    const skirtH = 2.6;
+    const skirtTex = getLegoBrickBodyTexture(world, kind).clone();
+    skirtTex.needsUpdate = true;
+    skirtTex.repeat.set(Math.max(1, w / 2.2), skirtH / 2.2);
+    const skirtMat = new THREE.MeshBasicMaterial({
+      map: skirtTex,
+      color: '#64748b',
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    const skirt = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.16, skirtH), skirtMat);
+    skirt.position.set(0, -h / 2 - skirtH / 2, -0.018);
+    skirt.renderOrder = baseRenderOrder;
+    group.add(skirt);
+  }
+
+  // Subtle thin 2.5D border frame / bevel backing (NOT a deep chunky 3D slab)
+  const rimThickness = 0.08;
+  const edgeMat = new THREE.MeshBasicMaterial({
+    color: kind === 'wall' ? '#1e293b' : isUpperTier ? '#334155' : '#0f172a',
+  });
+  const backOutline = new THREE.Mesh(
+    new THREE.PlaneGeometry(w + rimThickness, h + rimThickness),
+    edgeMat,
+  );
+  backOutline.position.z = -0.008;
+  backOutline.renderOrder = baseRenderOrder + 1;
+  group.add(backOutline);
 
   // Clone repeating texture wrapper per platform so UVs stay crisp uniform LEGO scale
   const bodyTex = getLegoBrickBodyTexture(world, kind).clone();
@@ -1040,37 +1074,8 @@ export function createLayeredPlatform2D(
   // Main flat 2D LEGO brick plane facing +Z
   const frontPlane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), bodyMat);
   frontPlane.position.z = 0;
+  frontPlane.renderOrder = baseRenderOrder + 2;
   group.add(frontPlane);
-
-  // Subtle thin 2.5D border frame / bevel backing (NOT a deep chunky 3D slab)
-  const rimThickness = 0.08;
-  const edgeMat = new THREE.MeshBasicMaterial({
-    color: kind === 'wall' ? '#1e293b' : isUpperTier ? '#334155' : '#0f172a',
-  });
-  const backOutline = new THREE.Mesh(
-    new THREE.PlaneGeometry(w + rimThickness, h + rimThickness),
-    edgeMat,
-  );
-  backOutline.position.z = -0.02;
-  group.add(backOutline);
-
-  // Upper-tier platforms get a subtle recessed stone skirt descending slightly behind the lane
-  // so they read as elevated hills/walls behind the runner rather than thin floating bars!
-  if (isUpperTier && kind === 'solid') {
-    const skirtH = 2.6;
-    const skirtTex = getLegoBrickBodyTexture(world, kind).clone();
-    skirtTex.needsUpdate = true;
-    skirtTex.repeat.set(Math.max(1, w / 2.2), skirtH / 2.2);
-    const skirtMat = new THREE.MeshBasicMaterial({
-      map: skirtTex,
-      color: '#64748b',
-      transparent: true,
-      opacity: 0.72,
-    });
-    const skirt = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.16, skirtH), skirtMat);
-    skirt.position.set(0, -h / 2 - skirtH / 2, -0.06);
-    group.add(skirt);
-  }
 
   // Overhanging world-themed grass / sand / snow / lava / cap LEGO trim plane at top edge
   const capTex = getLegoTopCapTexture(world, kind).clone();
@@ -1081,11 +1086,12 @@ export function createLayeredPlatform2D(
   const capMat = new THREE.MeshBasicMaterial({
     map: capTex,
     transparent: true,
-    alphaTest: 0.08,
+    alphaTest: 0.2,
     color: isUpperTier ? '#e2e8f0' : '#ffffff',
   });
   const capPlane = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.06, capH), capMat);
-  capPlane.position.set(0, h / 2 - capH * 0.24, 0.03);
+  capPlane.position.set(0, h / 2 - capH * 0.24, 0.012);
+  capPlane.renderOrder = baseRenderOrder + 3;
   group.add(capPlane);
 
   return group;

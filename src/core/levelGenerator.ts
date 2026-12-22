@@ -172,6 +172,463 @@ function addCaveShaft(
   };
 }
 
+type SetPieceType =
+  | 'stepping-stones'
+  | 'twin-deck'
+  | 'bounce-garden'
+  | 'pyramid-ruins'
+  | 'crumble-bridge'
+  | 'moving-express'
+  | 'wave-roller'
+  | 'cave-chimney';
+
+const WORLD_PLAYLISTS: Record<WorldId, SetPieceType[][]> = {
+  // World 1 (Prairies): Breezy hills, twin decks, pyramid ruins, spring hop, early cave discovery
+  1: [
+    ['wave-roller', 'twin-deck', 'pyramid-ruins'],
+    ['stepping-stones', 'cave-chimney', 'bounce-garden'],
+    ['twin-deck', 'bounce-garden', 'pyramid-ruins'],
+  ],
+  // World 2 (Beach): Island boardwalks, double bounce gardens, undulating dunes
+  2: [
+    ['stepping-stones', 'bounce-garden', 'wave-roller'],
+    ['twin-deck', 'cave-chimney', 'moving-express'],
+    ['pyramid-ruins', 'stepping-stones', 'bounce-garden'],
+  ],
+  // World 3 (Forest): Tall canopy twin-decks, crumbling timber viaducts, mossy stones
+  3: [
+    ['twin-deck', 'crumble-bridge', 'stepping-stones'],
+    ['wave-roller', 'cave-chimney', 'pyramid-ruins'],
+    ['bounce-garden', 'crumble-bridge', 'twin-deck'],
+  ],
+  // World 4 (Sky Clouds): Vertical elevator express, high bounce gardens, floating sky pyramids
+  4: [
+    ['moving-express', 'bounce-garden', 'pyramid-ruins'],
+    ['stepping-stones', 'cave-chimney', 'moving-express'],
+    ['bounce-garden', 'wave-roller', 'moving-express'],
+  ],
+  // World 5 (Lava Cave): Crumble bridges over magma, steep ziggurats, cave chimneys
+  5: [
+    ['crumble-bridge', 'pyramid-ruins', 'stepping-stones'],
+    ['twin-deck', 'cave-chimney', 'crumble-bridge'],
+    ['moving-express', 'crumble-bridge', 'cave-chimney'],
+  ],
+  // World 6 (Royal Castle): Grand showcase mixing every set-piece!
+  6: [
+    ['pyramid-ruins', 'moving-express', 'twin-deck'],
+    ['stepping-stones', 'cave-chimney', 'bounce-garden'],
+    ['twin-deck', 'crumble-bridge', 'cave-chimney'],
+  ],
+};
+
+function addCoinDiamond(studs: RunnerStud[], prefix: string, cx: number, cy: number): void {
+  const offsets: [number, number][] = [
+    [0, 1.8],
+    [-0.95, 0.9],
+    [0, 0.9],
+    [0.95, 0.9],
+    [-0.95, 0],
+    [0.95, 0],
+    [0, -0.9],
+  ];
+  offsets.forEach(([ox, oy], i) => {
+    studs.push({ id: `${prefix}-d-${i}`, x: cx + ox, y: cy + oy, value: 1 });
+  });
+}
+
+function addSetPiece(
+  piece: SetPieceType,
+  idPrefix: string,
+  world: WorldId,
+  startX: number,
+  startY: number,
+  rng: () => number,
+  platforms: StretchPlatform[],
+  studs: RunnerStud[],
+  slimes: RunnerSlime[],
+  caveZones: CaveZone[],
+): { exitX: number; exitY: number } {
+  const clampY = (y: number) => Math.max(-0.5, Math.min(3.2, y));
+
+  if (piece === 'cave-chimney') {
+    const gapBefore = 2.2;
+    const shaftStart = startX + gapBefore;
+    addStudArc(studs, `${idPrefix}-in`, startX + 0.2, shaftStart + 0.4, startY + 1.9, 1.2, 3);
+    const { exitX, exitY } = addCaveShaft(idPrefix, shaftStart, startY, platforms, studs, caveZones);
+    return { exitX, exitY: clampY(exitY - 4.2) };
+  }
+
+  if (piece === 'stepping-stones') {
+    let x = startX;
+    let y = startY;
+    const steps = [1.0, 2.0, 1.2, 0.2];
+    steps.forEach((dy, i) => {
+      const gap = 2.2 + (i % 2) * 0.45;
+      const w = 3.2 + (i === 1 ? 0.8 : 0.3);
+      const nextY = clampY(startY + dy);
+      const px = x + gap;
+      platforms.push({
+        id: `${idPrefix}-ss-${i}`,
+        x: px,
+        y: nextY,
+        w,
+        h: 1,
+        kind: 'solid',
+        colorIndex: i % 4,
+        tier: 'main',
+      });
+      addStudArc(studs, `${idPrefix}-ssg-${i}`, x + 0.2, px + 0.5, Math.max(y, nextY) + 1.85, 1.4, 3);
+      if (i === 1) {
+        // Optional floating coin diamond above the highest stone!
+        addCoinDiamond(studs, `${idPrefix}-ssd`, px + w * 0.5, nextY + 3.2);
+      }
+      x = px + w;
+      y = nextY;
+    });
+    return { exitX: x, exitY: y };
+  }
+
+  if (piece === 'twin-deck') {
+    const gap = 2.3;
+    const baseX = startX + gap;
+    const baseY = clampY(startY);
+    const baseW = 14.5;
+    platforms.push({
+      id: `${idPrefix}-td-low`,
+      x: baseX,
+      y: baseY,
+      w: baseW,
+      h: 1,
+      kind: 'solid',
+      colorIndex: 0,
+      tier: 'main',
+    });
+    addStudArc(studs, `${idPrefix}-td-in`, startX + 0.2, baseX + 0.6, baseY + 1.9, 1.4, 3);
+
+    // Two staggered recessed upper-tier decks above the lower avenue!
+    const u1X = baseX + 1.4;
+    const u1Y = baseY + 2.7;
+    const u1W = 4.6;
+    platforms.push({
+      id: `${idPrefix}-td-up1`,
+      x: u1X,
+      y: u1Y,
+      w: u1W,
+      h: 0.9,
+      kind: 'solid',
+      colorIndex: 2,
+      tier: 'upper',
+    });
+    addStudArc(studs, `${idPrefix}-td-ua1`, baseX + 0.3, u1X + 0.8, baseY + 2.0, 1.9, 3);
+    addStudArc(studs, `${idPrefix}-td-ut1`, u1X + 0.7, u1X + u1W - 0.7, u1Y + 1.75, 0.35, 3);
+
+    const u2X = baseX + 8.0;
+    const u2Y = baseY + 3.35;
+    const u2W = 5.4;
+    platforms.push({
+      id: `${idPrefix}-td-up2`,
+      x: u2X,
+      y: u2Y,
+      w: u2W,
+      h: 0.9,
+      kind: 'solid',
+      colorIndex: 3,
+      tier: 'upper',
+    });
+    addStudArc(studs, `${idPrefix}-td-ua2`, u1X + u1W - 0.3, u2X + 0.5, u1Y + 1.8, 1.4, 3);
+    addStudGrid(studs, `${idPrefix}-td-ug2`, u2X + 1.1, u2Y + 1.7, 3, 2, 1.0, 0.9);
+
+    // Two patrolling brick slimes on the lower lane for exciting risk/reward!
+    slimes.push({
+      id: `${idPrefix}-td-sl1`,
+      x: baseX + 5.2,
+      y: baseY + 1,
+      minX: baseX + 2.2,
+      maxX: baseX + 6.8,
+      speed: 1.0 + world * 0.14,
+      dir: -1,
+    });
+    if (world >= 2) {
+      slimes.push({
+        id: `${idPrefix}-td-sl2`,
+        x: baseX + 11.4,
+        y: baseY + 1,
+        minX: baseX + 8.2,
+        maxX: baseX + 13.0,
+        speed: 1.15 + world * 0.14,
+        dir: 1,
+      });
+    }
+    return { exitX: baseX + baseW, exitY: baseY };
+  }
+
+  if (piece === 'bounce-garden') {
+    const gap = 2.2;
+    const spr1X = startX + gap;
+    const spr1Y = clampY(startY);
+    platforms.push({
+      id: `${idPrefix}-bg-s1`,
+      x: spr1X,
+      y: spr1Y,
+      w: 3.6,
+      h: 1,
+      kind: 'spring',
+      colorIndex: 3,
+      tier: 'main',
+    });
+    addStudArc(studs, `${idPrefix}-bg-in`, startX + 0.2, spr1X + 0.6, spr1Y + 1.9, 1.3, 3);
+
+    // Safe lower lane underneath in case the player drops short
+    const lowX = spr1X + 5.6;
+    const lowW = 9.2;
+    platforms.push({
+      id: `${idPrefix}-bg-low`,
+      x: lowX,
+      y: spr1Y - 0.2,
+      w: lowW,
+      h: 1,
+      kind: 'solid',
+      colorIndex: 1,
+      tier: 'main',
+    });
+    addStudArc(studs, `${idPrefix}-bg-lt`, lowX + 1.5, lowX + lowW - 1.5, spr1Y + 1.6, 0.35, 3);
+
+    // High sky terrace reached cleanly by the spring pad!
+    const skyX = spr1X + 4.4;
+    const skyY = spr1Y + 3.25;
+    const skyW = 8.4;
+    platforms.push({
+      id: `${idPrefix}-bg-sky`,
+      x: skyX,
+      y: skyY,
+      w: skyW,
+      h: 0.9,
+      kind: 'solid',
+      colorIndex: 2,
+      tier: 'upper',
+    });
+    addStudArc(studs, `${idPrefix}-bg-arc`, spr1X + 1.6, skyX + 1.4, spr1Y + 3.0, 2.0, 4);
+    addCoinDiamond(studs, `${idPrefix}-bg-dia`, skyX + skyW * 0.52, skyY + 2.5);
+
+    return { exitX: lowX + lowW, exitY: spr1Y - 0.2 };
+  }
+
+  if (piece === 'pyramid-ruins') {
+    const gap = 2.4;
+    const baseX = startX + gap;
+    const baseY = clampY(startY);
+    const baseW = 12.8;
+    platforms.push({
+      id: `${idPrefix}-pr-0`,
+      x: baseX,
+      y: baseY,
+      w: baseW,
+      h: 1,
+      kind: 'solid',
+      colorIndex: 1,
+      tier: 'main',
+    });
+    addStudArc(studs, `${idPrefix}-pr-in`, startX + 0.2, baseX + 0.6, baseY + 1.9, 1.3, 3);
+
+    // Mid terrace (recessed behind!)
+    const midW = 8.2;
+    const midX = baseX + (baseW - midW) * 0.5;
+    const midY = baseY + 2.4;
+    platforms.push({
+      id: `${idPrefix}-pr-1`,
+      x: midX,
+      y: midY,
+      w: midW,
+      h: 0.9,
+      kind: 'solid',
+      colorIndex: 2,
+      tier: 'upper',
+    });
+
+    // Summit pinnacle terrace (recessed behind!)
+    const topW = 4.2;
+    const topX = baseX + (baseW - topW) * 0.5;
+    const topY = baseY + 4.8;
+    platforms.push({
+      id: `${idPrefix}-pr-2`,
+      x: topX,
+      y: topY,
+      w: topW,
+      h: 0.9,
+      kind: 'solid',
+      colorIndex: 3,
+      tier: 'upper',
+    });
+
+    addStudArc(studs, `${idPrefix}-pr-a1`, baseX + 0.8, midX + 1.0, baseY + 1.9, 1.5, 3);
+    addStudArc(studs, `${idPrefix}-pr-a2`, midX + 0.8, topX + 0.8, midY + 1.7, 1.4, 3);
+    addStudGrid(studs, `${idPrefix}-pr-top`, topX + 0.9, topY + 1.65, 3, 2, 1.0, 0.9);
+
+    slimes.push({
+      id: `${idPrefix}-pr-sl`,
+      x: baseX + baseW * 0.5,
+      y: baseY + 1,
+      minX: baseX + 2.0,
+      maxX: baseX + baseW - 2.0,
+      speed: 1.0 + world * 0.15,
+      dir: rng() < 0.5 ? 1 : -1,
+    });
+    return { exitX: baseX + baseW, exitY: baseY };
+  }
+
+  if (piece === 'crumble-bridge') {
+    let x = startX;
+    const y = clampY(startY);
+    const firstX = x + 2.4;
+    const w = 4.8;
+    platforms.push({
+      id: `${idPrefix}-cb-0`,
+      x: firstX,
+      y,
+      w,
+      h: 1,
+      kind: 'crumble',
+      colorIndex: 2,
+      tier: 'main',
+      crumbleDelay: 0.52,
+    });
+    addStudArc(studs, `${idPrefix}-cb-a0`, x + 0.2, firstX + 0.5, y + 1.9, 1.4, 3);
+
+    const secondX = firstX + w + 2.2;
+    platforms.push({
+      id: `${idPrefix}-cb-1`,
+      x: secondX,
+      y,
+      w,
+      h: 1,
+      kind: 'crumble',
+      colorIndex: 2,
+      tier: 'main',
+      crumbleDelay: 0.52,
+    });
+    addStudArc(studs, `${idPrefix}-cb-a1`, firstX + w - 0.3, secondX + 0.5, y + 1.9, 1.4, 3);
+
+    // Optional solid upper bypass skyway above the crumbling viaduct!
+    const bypassX = firstX + 1.8;
+    const bypassW = 8.4;
+    const bypassY = y + 2.9;
+    platforms.push({
+      id: `${idPrefix}-cb-up`,
+      x: bypassX,
+      y: bypassY,
+      w: bypassW,
+      h: 0.9,
+      kind: 'solid',
+      colorIndex: 0,
+      tier: 'upper',
+    });
+    addStudArc(studs, `${idPrefix}-cb-ut`, bypassX + 1.0, bypassX + bypassW - 1.0, bypassY + 1.8, 0.5, 5);
+
+    x = secondX + w;
+    return { exitX: x, exitY: y };
+  }
+
+  if (piece === 'moving-express') {
+    const gap = 2.1;
+    const liftX = startX + gap;
+    const liftY = clampY(startY + 0.4);
+    const liftW = 4.6;
+    platforms.push({
+      id: `${idPrefix}-mx-y`,
+      x: liftX,
+      y: liftY,
+      w: liftW,
+      h: 1,
+      kind: 'moving-y',
+      colorIndex: 1,
+      tier: 'main',
+      moveRange: 1.05,
+      moveSpeed: 1.45,
+      movePhase: rng() * Math.PI * 2,
+    });
+    addStudArc(studs, `${idPrefix}-mx-a0`, startX + 0.2, liftX + 0.6, liftY + 2.0, 1.4, 3);
+
+    const shutX = liftX + liftW + 2.4;
+    const shutY = clampY(liftY + 0.8);
+    const shutW = 4.8;
+    platforms.push({
+      id: `${idPrefix}-mx-x`,
+      x: shutX,
+      y: shutY,
+      w: shutW,
+      h: 1,
+      kind: 'moving-x',
+      colorIndex: 2,
+      tier: 'main',
+      moveRange: 0.95,
+      moveSpeed: 1.35,
+      movePhase: rng() * Math.PI * 2,
+    });
+    addStudArc(studs, `${idPrefix}-mx-a1`, liftX + liftW - 0.2, shutX + 0.6, shutY + 2.1, 1.5, 3);
+
+    // Bonus upper cloud ledge floating overhead
+    platforms.push({
+      id: `${idPrefix}-mx-up`,
+      x: liftX + 2.4,
+      y: shutY + 2.9,
+      w: 5.4,
+      h: 0.9,
+      kind: 'solid',
+      colorIndex: 3,
+      tier: 'upper',
+    });
+    addStudGrid(studs, `${idPrefix}-mx-ug`, liftX + 3.6, shutY + 4.5, 3, 2, 1.0, 0.9);
+
+    return { exitX: shutX + shutW, exitY: shutY };
+  }
+
+  // Default: 'wave-roller' — undulating Mario-style rolling brick hills!
+  let x = startX;
+  let y = startY;
+  const hills = [
+    { w: 5.6, dy: 0.9, upper: false },
+    { w: 7.4, dy: 1.8, upper: true },
+    { w: 6.2, dy: 0.6, upper: false },
+  ];
+  hills.forEach((hDef, i) => {
+    const gap = 2.1 + (i === 1 ? 0.35 : 0);
+    const nextY = clampY(startY + hDef.dy - 0.3);
+    const px = x + gap;
+    platforms.push({
+      id: `${idPrefix}-wr-${i}`,
+      x: px,
+      y: nextY,
+      w: hDef.w,
+      h: 1,
+      kind: 'solid',
+      colorIndex: (i + world) % 4,
+      tier: 'main',
+    });
+    addStudArc(studs, `${idPrefix}-wrg-${i}`, x + 0.2, px + 0.6, Math.max(y, nextY) + 1.9, 1.5, 3);
+    if (hDef.upper) {
+      const uw = 4.8;
+      const ux = px + (hDef.w - uw) * 0.5;
+      const uy = nextY + 2.6;
+      platforms.push({
+        id: `${idPrefix}-wru-${i}`,
+        x: ux,
+        y: uy,
+        w: uw,
+        h: 0.9,
+        kind: 'solid',
+        colorIndex: (i + 2) % 4,
+        tier: 'upper',
+      });
+      addStudArc(studs, `${idPrefix}-wrut-${i}`, ux + 0.7, ux + uw - 0.7, uy + 1.8, 0.5, 4);
+    } else {
+      addStudArc(studs, `${idPrefix}-wrt-${i}`, px + 1.0, px + hDef.w - 1.0, nextY + 1.9, 0.45, 3);
+    }
+    x = px + hDef.w;
+    y = nextY;
+  });
+  return { exitX: x, exitY: y };
+}
+
 function buildStretch(
   world: WorldId,
   levelNumber: 1 | 2 | 3,
@@ -183,22 +640,11 @@ function buildStretch(
   const slimes: RunnerSlime[] = [];
   const caveZones: CaveZone[] = [];
 
-  const difficulty = world + (levelNumber - 1) * 0.35 + stretchIndex * 0.25;
-  const hasCaveShaft =
-    (world === 1 && levelNumber === 1 && stretchIndex === 1) ||
-    (stretchIndex === 1 && (world + levelNumber) % 2 === 1) ||
-    (stretchIndex === 2 && world >= 4 && levelNumber === 3);
-
-  const numSegments = hasCaveShaft
-    ? 5 + (world >= 3 ? 1 : 0)
-    : 6 + (world >= 3 ? 1 : 0) + (stretchIndex === 2 ? 1 : 0);
-  const caveInsertSeg = Math.max(1, Math.floor(numSegments / 2));
-
   let cursorX = -3;
   let cursorY = 0;
 
   // Starting safe terrace
-  const startLen = 11;
+  const startLen = 10.5;
   platforms.push({
     id: `w${world}l${levelNumber}s${stretchIndex}-start`,
     x: cursorX,
@@ -209,164 +655,40 @@ function buildStretch(
     colorIndex: 0,
     tier: 'main',
   });
-  addStudArc(studs, 'start', cursorX + 5.5, cursorX + 9.2, cursorY + 2.2, 0.5, 3);
+  addStudArc(studs, 'start', cursorX + 5.2, cursorX + 8.8, cursorY + 2.1, 0.5, 3);
   cursorX += startLen;
 
-  for (let seg = 0; seg < numSegments; seg++) {
-    // Insert a Mario Run vertical cave wall-jump shaft in selected stretches!
-    if (hasCaveShaft && seg === caveInsertSeg) {
-      const gapBefore = 2.2;
-      const shaftStart = cursorX + gapBefore;
-      addStudArc(studs, `cave-in-${seg}`, cursorX + 0.3, shaftStart + 0.5, cursorY + 1.9, 1.3, 3);
-      const { exitX, exitY } = addCaveShaft(
-        `w${world}l${levelNumber}s${stretchIndex}-seg${seg}`,
-        shaftStart,
-        cursorY,
-        platforms,
-        studs,
-        caveZones,
-      );
-      cursorX = exitX;
-      // Step comfortably back down over the following platforms while preserving height variation
-      cursorY = Math.min(2.6, Math.max(0.8, exitY - 4.2));
-      continue;
-    }
+  // Pick this stretch's curated 3-set-piece playlist (rotated gently by levelNumber for variety!)
+  const basePlaylist = WORLD_PLAYLISTS[world][stretchIndex];
+  const rotated: SetPieceType[] = basePlaylist.map((_, i) => {
+    // Keep cave chimneys on their signature middle slot; rotate surrounding pieces per level
+    if (basePlaylist[i] === 'cave-chimney') return 'cave-chimney';
+    const nextIdx = (i + (levelNumber - 1)) % basePlaylist.length;
+    const candidate = basePlaylist[nextIdx];
+    return candidate === 'cave-chimney' ? basePlaylist[i] : candidate;
+  });
 
-    const gapBase = Math.min(3.3, 1.9 + difficulty * 0.14);
-    const gap = Math.min(3.7, gapBase + rng() * 0.75);
-
-    // Deliberate stepped elevation so terrain feels lively and non-linear
-    const rollY = rng();
-    const deltaY =
-      rollY < 0.34 ? 1.3 : rollY < 0.64 && cursorY > -0.1 ? -1.1 : rollY < 0.8 ? 0.6 : 0;
-    const nextY = Math.max(-0.5, Math.min(2.8, cursorY + deltaY));
-
-    // Choose platform kind progressively by world
-    let kind: StretchPlatform['kind'] = 'solid';
-    if (seg > 0 && seg < numSegments - 1) {
-      const roll = rng();
-      if (roll < 0.16) {
-        kind = 'spring';
-      } else if (world >= 2 && roll < 0.32) {
-        kind = 'moving-y';
-      } else if (world >= 3 && roll < 0.46) {
-        kind = 'crumble';
-      }
-    }
-
-    const width =
-      kind === 'spring'
-        ? 4.0
-        : kind === 'crumble'
-          ? 5.2
-          : Math.max(6.2, 9.6 - world * 0.36 + rng() * 2.6);
-
-    const platX = cursorX + gap;
-    platforms.push({
-      id: `w${world}l${levelNumber}s${stretchIndex}-p${seg}`,
-      x: platX,
-      y: nextY,
-      w: width,
-      h: 1,
-      kind,
-      colorIndex: (seg + world) % 4,
-      tier: 'main',
-      moveRange: kind === 'moving-y' ? 0.9 : undefined,
-      moveSpeed: kind === 'moving-y' ? 1.4 : undefined,
-      movePhase: rng() * Math.PI * 2,
-      crumbleDelay: 0.48,
-    });
-
-    // Stud arc over the gap to naturally guide jump timing
-    addStudArc(
+  rotated.forEach((piece, idx) => {
+    const res = addSetPiece(
+      piece,
+      `w${world}l${levelNumber}s${stretchIndex}-p${idx}`,
+      world,
+      cursorX,
+      cursorY,
+      rng,
+      platforms,
       studs,
-      `gap-${seg}`,
-      cursorX + 0.3,
-      platX + 0.5,
-      Math.max(cursorY, nextY) + 1.9,
-      1.5,
-      3,
+      slimes,
+      caveZones,
     );
-
-    if (kind === 'spring') {
-      // High bonus sky-bridge upper tier reachable via the spring pad!
-      const bridgeW = 7.4;
-      const bridgeX = platX + 3.2;
-      const bridgeY = nextY + 3.1;
-      platforms.push({
-        id: `w${world}l${levelNumber}s${stretchIndex}-sky${seg}`,
-        x: bridgeX,
-        y: bridgeY,
-        w: bridgeW,
-        h: 0.9,
-        kind: 'solid',
-        colorIndex: (seg + 2) % 4,
-        tier: 'upper',
-      });
-      addStudArc(studs, `spr-${seg}`, platX + 1.8, bridgeX + 1.2, nextY + 2.8, 1.5, 4);
-      addStudArc(studs, `sky-top-${seg}`, bridgeX + 1.2, bridgeX + bridgeW - 1.2, bridgeY + 1.75, 0.35, 4);
-    } else if (kind === 'solid' && width >= 6.4) {
-      // Frequent optional multi-tier upper ledges! (~65% chance, always on first segment for immediate discovery)
-      const addUpperTier = seg === 0 || rng() < 0.65;
-      if (addUpperTier) {
-        const upperW = Math.min(width - 1.4, Math.max(4.4, width * 0.64));
-        const upperX = platX + (width - upperW) * 0.5;
-        const upperY = nextY + 2.75;
-        platforms.push({
-          id: `w${world}l${levelNumber}s${stretchIndex}-up${seg}`,
-          x: upperX,
-          y: upperY,
-          w: upperW,
-          h: 0.9,
-          kind: 'solid',
-          colorIndex: (seg + world + 1) % 4,
-          tier: 'upper',
-        });
-
-        // Coin arc curving onto the upper ledge
-        addStudArc(studs, `up-arc-${seg}`, platX + 0.8, upperX + 1.0, nextY + 2.1, 1.9, 3);
-        if (rng() < 0.45 && upperW >= 5.0) {
-          addStudGrid(studs, `up-grid-${seg}`, upperX + 1.0, upperY + 1.65, 3, 2, 1.0, 0.9);
-        } else {
-          addStudArc(studs, `up-top-${seg}`, upperX + 0.9, upperX + upperW - 0.9, upperY + 1.8, 0.4, 3);
-        }
-
-        // Optional patrolling brick slime on the lower safe lane for risk/reward!
-        if (width >= 7.0 && seg >= 1 && (world >= 2 || seg % 2 === 1) && rng() < 0.6) {
-          slimes.push({
-            id: `w${world}l${levelNumber}s${stretchIndex}-sl${seg}`,
-            x: platX + width * 0.62,
-            y: nextY + 1,
-            minX: platX + 1.6,
-            maxX: platX + width - 1.2,
-            speed: 1.0 + world * 0.15,
-            dir: -1,
-          });
-        }
-      } else {
-        if (width >= 6.8 && seg >= 1 && (world >= 2 || seg % 2 === 1) && rng() < 0.55) {
-          slimes.push({
-            id: `w${world}l${levelNumber}s${stretchIndex}-sl${seg}`,
-            x: platX + width * 0.62,
-            y: nextY + 1,
-            minX: platX + 1.6,
-            maxX: platX + width - 1.2,
-            speed: 1.0 + world * 0.15,
-            dir: -1,
-          });
-        }
-        addStudArc(studs, `top-${seg}`, platX + 1.4, platX + width - 1.4, nextY + 2.4, 0.3, 3);
-      }
-    }
-
-    cursorX = platX + width;
-    cursorY = nextY;
-  }
+    cursorX = res.exitX;
+    cursorY = res.exitY;
+  });
 
   // Final terrace with Mario-style brick entry pipe (stretches 0, 1) or checkered flag (stretch 2)
   const finalGap = 2.6;
   const endPlatX = cursorX + finalGap;
-  const endPlatY = Math.max(0, Math.min(1.5, cursorY));
+  const endPlatY = Math.max(0, Math.min(1.8, cursorY));
   const endPlatW = 10;
   platforms.push({
     id: `w${world}l${levelNumber}s${stretchIndex}-end`,

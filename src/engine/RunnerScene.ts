@@ -35,7 +35,7 @@ interface FloatingBadge {
 
 export class RunnerScene {
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 140);
+  readonly camera = new THREE.PerspectiveCamera(42, 16 / 9, 1.0, 140);
   private readonly minifig: MinifigController;
   private readonly worldGroup = new THREE.Group();
   private readonly fxGroup = new THREE.Group();
@@ -177,34 +177,111 @@ export class RunnerScene {
       const caveMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
       const rimMat = getPlasticMaterial('#334155', 0.65, 0.08);
       for (const cz of stretch.caveZones) {
-        const back = new THREE.Mesh(new THREE.BoxGeometry(cz.w, cz.h, 0.6), caveMat);
-        back.position.set(cz.x + cz.w / 2, cz.y + cz.h / 2, -1.75);
+        const back = new THREE.Mesh(new THREE.BoxGeometry(cz.w, cz.h, 0.4), caveMat);
+        back.position.set(cz.x + cz.w / 2, cz.y + cz.h / 2, -2.1);
+        back.renderOrder = -15;
         this.worldGroup.add(back);
 
         // Subtle stone frame rails along the back of the chimney
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(cz.w + 0.5, 0.35, 0.7), rimMat);
-        rail.position.set(cz.x + cz.w / 2, cz.y + cz.h + 0.1, -1.65);
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(cz.w + 0.5, 0.35, 0.5), rimMat);
+        rail.position.set(cz.x + cz.w / 2, cz.y + cz.h + 0.1, -2.0);
+        rail.renderOrder = -14;
         this.worldGroup.add(rail);
       }
     }
 
-    // 2D-plane LEGO brick platforms (with upper tiers layered behind the foreground lane!)
+    // World-themed decorative 2D LEGO scenic silhouettes far behind the playfield (zero z-fighting!)
+    const maxMainX = Math.max(...stretch.platforms.map((p) => p.x + p.w), 40);
+    const propGroup = new THREE.Group();
+    const buildPropColor = (hex: string) =>
+      new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.58, depthWrite: false });
+    const propZ = -2.6;
+    for (let px = 4; px < maxMainX - 2; px += 11 + ((Math.round(px) * 7) % 5)) {
+      const hScale = 0.8 + ((Math.round(px) * 13) % 5) * 0.14;
+      if (stretch.world === 1 || stretch.world === 3) {
+        // Stylized LEGO pixel-stepped tree
+        const trunk = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 3.6 * hScale), buildPropColor('#78350f'));
+        trunk.position.set(px, 1.8 * hScale - 0.8, propZ);
+        const leaf1 = new THREE.Mesh(
+          new THREE.PlaneGeometry(3.2 * hScale, 1.4),
+          buildPropColor(stretch.world === 1 ? '#16a34a' : '#14532d'),
+        );
+        leaf1.position.set(px, 3.6 * hScale - 0.8, propZ + 0.02);
+        const leaf2 = new THREE.Mesh(
+          new THREE.PlaneGeometry(2.0 * hScale, 1.1),
+          buildPropColor(stretch.world === 1 ? '#22c55e' : '#15803d'),
+        );
+        leaf2.position.set(px, 4.7 * hScale - 0.8, propZ + 0.04);
+        propGroup.add(trunk, leaf1, leaf2);
+      } else if (stretch.world === 2) {
+        // Beach boardwalk pillar / umbrella silhouette
+        const pole = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 4.2 * hScale), buildPropColor('#b45309'));
+        pole.position.set(px, 2.0 * hScale - 0.6, propZ);
+        const top = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.9), buildPropColor('#f43f5e'));
+        top.position.set(px, 4.2 * hScale - 0.6, propZ + 0.02);
+        propGroup.add(pole, top);
+      } else if (stretch.world === 4) {
+        // Fluffy layered cloud brick banks floating in the sky
+        const c1 = new THREE.Mesh(new THREE.PlaneGeometry(4.4 * hScale, 1.1), buildPropColor('#ffffff'));
+        c1.position.set(px, 3.2 + (px % 4) * 0.6, propZ);
+        const c2 = new THREE.Mesh(new THREE.PlaneGeometry(2.4 * hScale, 0.9), buildPropColor('#e0f2fe'));
+        c2.position.set(px, 4.1 + (px % 4) * 0.6, propZ + 0.02);
+        propGroup.add(c1, c2);
+      } else if (stretch.world === 5) {
+        // Volcanic basalt spire / ember vent
+        const spire = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 5.2 * hScale), buildPropColor('#292524'));
+        spire.position.set(px, 2.1 * hScale - 1.4, propZ);
+        const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.45), buildPropColor('#f97316'));
+        glow.position.set(px, 4.8 * hScale - 1.4, propZ + 0.02);
+        propGroup.add(spire, glow);
+      } else {
+        // Royal castle crenellated battlement tower
+        const tower = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 5.8 * hScale), buildPropColor('#475569'));
+        tower.position.set(px, 2.4 * hScale - 1.2, propZ);
+        const banner = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.8), buildPropColor('#7c3aed'));
+        banner.position.set(px, 5.9 * hScale - 1.2, propZ + 0.02);
+        propGroup.add(tower, banner);
+      }
+    }
+    this.worldGroup.add(propGroup);
+
+    // 2D-plane LEGO brick platforms with unique Z stride & renderOrder so zero planes ever z-fight!
+    let upperIdx = 0;
+    let mainIdx = 0;
+    let wallIdx = 0;
     for (const p of stretch.platforms) {
       const isUpperTier = p.tier === 'upper';
-      const zLayer = isUpperTier ? -0.95 : 0;
+      const isWall = p.kind === 'wall';
+      let zLayer: number;
+      let order: number;
+      if (isUpperTier) {
+        zLayer = -1.45 + (upperIdx % 10) * 0.05;
+        order = 10 + upperIdx * 4;
+        upperIdx++;
+      } else if (isWall) {
+        zLayer = 0.1 + (wallIdx % 6) * 0.05;
+        order = 180 + wallIdx * 4;
+        wallIdx++;
+      } else {
+        zLayer = -0.65 + (mainIdx % 14) * 0.05;
+        order = 80 + mainIdx * 4;
+        mainIdx++;
+      }
 
-      const block = createLayeredPlatform2D(p.w, p.h, stretch.world, p.kind, isUpperTier);
+      const block = createLayeredPlatform2D(p.w, p.h, stretch.world, p.kind, isUpperTier, order);
       if (p.kind === 'spring') {
         const pad = new THREE.Mesh(
-          new THREE.BoxGeometry(p.w * 0.72, 0.24, 0.5),
+          new THREE.BoxGeometry(p.w * 0.72, 0.24, 0.45),
           getPlasticMaterial('#ef4444', 0.28, 0.04, '#f97316', 0.16),
         );
-        pad.position.set(0, p.h / 2 + 0.22, 0.14);
+        pad.position.set(0, p.h / 2 + 0.22, 0.18);
+        pad.renderOrder = order + 4;
         block.add(pad);
         const coilMat = getPlasticMaterial('#cbd5e1', 0.24, 0.65);
         for (const cx of [-p.w * 0.22, p.w * 0.22]) {
           const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.22, 12), coilMat);
-          coil.position.set(cx, p.h / 2 + 0.08, 0.14);
+          coil.position.set(cx, p.h / 2 + 0.08, 0.18);
+          coil.renderOrder = order + 4;
           block.add(coil);
         }
       } else if (p.kind === 'wall') {
@@ -215,6 +292,7 @@ export class RunnerScene {
           const cy = -p.h / 2 + 1.1 + i * ((p.h - 2.2) / Math.max(1, steps - 1));
           const cone = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.5, 4), chevMat);
           cone.position.set(0, cy, 0.14);
+          cone.renderOrder = order + 4;
           block.add(cone);
         }
       }
@@ -227,7 +305,7 @@ export class RunnerScene {
     // Engraved rotating golden coins cleanly on the foreground plane
     for (const stud of stretch.studs) {
       const coin = createEngravedCoin();
-      coin.position.set(stud.x, stud.y, 0.28);
+      coin.position.set(stud.x, stud.y, 0.48);
       this.worldGroup.add(coin);
       this.studMeshes.set(stud.id, coin);
     }
@@ -252,7 +330,7 @@ export class RunnerScene {
       const pR = pL.clone();
       pR.position.x = 0.18;
       sg.add(body, knob, eyeL, eyeR, pL, pR);
-      sg.position.set(sl.x, sl.y, 0.25);
+      sg.position.set(sl.x, sl.y, 0.42);
       this.worldGroup.add(sg);
       this.slimeMeshes.set(sl.id, sg);
     }
@@ -364,7 +442,7 @@ export class RunnerScene {
     for (const s of state.slimes) {
       const mesh = this.slimeMeshes.get(s.id);
       if (!mesh) continue;
-      mesh.position.set(s.x, s.y, 0.25);
+      mesh.position.set(s.x, s.y, 0.42);
       if (s.squished) {
         mesh.scale.set(1.35, 0.2, 1.35);
         mesh.visible = s.squishTimer < 0.35;
@@ -384,11 +462,11 @@ export class RunnerScene {
     // Minifig position & pose (clearly in front of recessed 2D upper-tier platforms!)
     if (pipeDiveProgress > 0 && this.currentStretch.endType === 'pipe') {
       const diveY = this.currentStretch.endY + 2.4 - pipeDiveProgress * 2.6;
-      this.minifig.group.position.set(this.currentStretch.endX, diveY, 0.1);
+      this.minifig.group.position.set(this.currentStretch.endX, diveY, 0.25);
       this.minifig.group.rotation.y = Math.PI * 0.2;
       this.minifig.setPose('pipe-in');
     } else {
-      this.minifig.group.position.set(state.x, state.y, 0.34);
+      this.minifig.group.position.set(state.x, state.y, 0.56);
       const isWallSliding = state.wallSlideDir !== 0 && !state.grounded;
       this.minifig.group.rotation.y =
         state.facing === 1 ? Math.PI / 2 : -Math.PI / 2;
