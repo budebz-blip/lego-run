@@ -12,6 +12,7 @@ import type {
 import { getWordById, getWordsForWorld, WORD_BANK } from '../core/wordBank';
 import { getWordIconSvg } from '../core/wordIcons';
 import {
+  applyStudioEnvironment,
   createBrickBlock,
   createBrickPipe,
   createCheckeredFlag,
@@ -457,6 +458,7 @@ function renderPartInspector(partId: string): void {
     (renderer, w, h) => {
       const scene = new THREE.Scene();
       scene.background = createSkyTexture('#1e3a8a', '#60a5fa');
+      applyStudioEnvironment(renderer, scene);
       const cam = new THREE.PerspectiveCamera(36, w / h, 0.1, 30);
       cam.position.set(0, 1.85, 5.2);
       cam.lookAt(0, 1.15, 0);
@@ -520,6 +522,7 @@ function renderRoomInspector(world: WorldId): void {
   mount3DRenderer(
     mainEl.querySelector('#room-stage')!,
     (renderer, w, h) => {
+      applyStudioEnvironment(renderer, room.scene);
       room.camera.aspect = w / h;
       room.camera.updateProjectionMatrix();
       return {
@@ -553,6 +556,7 @@ function renderPropsShowcase(): void {
     (renderer, w, h) => {
       const scene = new THREE.Scene();
       scene.background = createSkyTexture('#38bdf8', '#bae6fd');
+      applyStudioEnvironment(renderer, scene);
       const cam = new THREE.PerspectiveCamera(40, w / h, 0.1, 60);
       cam.position.set(0, 4.2, 13.5);
       cam.lookAt(0, 1.4, 0);
@@ -675,6 +679,7 @@ function renderPuzzleInspector(puzzleType: PuzzleType, world: WorldId): void {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const room = new PuzzleRoomScene(STARTER_LOADOUT);
+  applyStudioEnvironment(renderer, room.scene);
   room.loadWorld(world);
 
   const resizeStage = (): void => {

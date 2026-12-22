@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { MinifigLoadout, RunnerState, RunnerStretch, WorldId } from '../core/types';
+import { applyStudioEnvironment } from './BrickMaterials';
 import { PuzzleRoomScene } from './PuzzleRoomScene';
 import { RunnerScene } from './RunnerScene';
 import { StudioScene } from './StudioScene';
@@ -24,6 +25,9 @@ export class SceneManager {
     this.runnerScene = new RunnerScene(initialLoadout);
     this.puzzleRoomScene = new PuzzleRoomScene(initialLoadout);
     this.studioScene = new StudioScene(initialLoadout);
+    applyStudioEnvironment(this.renderer, this.runnerScene.scene);
+    applyStudioEnvironment(this.renderer, this.puzzleRoomScene.scene);
+    applyStudioEnvironment(this.renderer, this.studioScene.scene);
     this.irisEl = document.getElementById('iris-overlay');
 
     this.resize();
