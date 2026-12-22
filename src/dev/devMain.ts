@@ -133,8 +133,23 @@ function selKey(s: Selection): string {
   }
 }
 
+const shellEl = document.getElementById('dev-shell');
+const menuBtn = document.getElementById('dev-menu-btn');
+const closeBtn = document.getElementById('dev-close-btn');
+const backdropEl = document.getElementById('dev-backdrop');
+
+function setDrawerOpen(open: boolean): void {
+  shellEl?.classList.toggle('drawer-open', open);
+}
+
+menuBtn?.addEventListener('click', () => setDrawerOpen(true));
+closeBtn?.addEventListener('click', () => setDrawerOpen(false));
+backdropEl?.addEventListener('click', () => setDrawerOpen(false));
+
 function select(next: Selection): void {
   current = next;
+  setDrawerOpen(false);
+  mainEl.scrollTop = 0;
   renderTree();
   renderMain();
 }

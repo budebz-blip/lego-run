@@ -6,11 +6,21 @@
     <title>Brique Lecture — Dev View</title>
   </head>
   <body class="dev-body">
-    <div class="dev-shell">
-      <aside class="dev-sidebar">
+    <div class="dev-shell" id="dev-shell">
+      <div class="dev-mobile-bar">
+        <button id="dev-menu-btn" class="dev-menu-btn" type="button" aria-label="Menu">☰</button>
+        <div class="dev-mobile-title">
+          <span class="dev-badge">DEV</span>
+          <strong>Brique Lecture</strong>
+        </div>
+        <a href="./" class="dev-play-link" aria-label="Jouer">▶</a>
+      </div>
+      <div class="dev-backdrop" id="dev-backdrop"></div>
+      <aside class="dev-sidebar" id="dev-sidebar">
         <div class="dev-brand">
           <span class="dev-badge">DEV</span>
           <strong>Brique Lecture</strong>
+          <button id="dev-close-btn" class="dev-close-btn" type="button" aria-label="Fermer">✕</button>
         </div>
         <div class="dev-search-wrap">
           <input id="dev-search" class="dev-search" type="search" placeholder="Filtrer (mot, pièce, puzzle)..." />
