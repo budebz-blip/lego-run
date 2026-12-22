@@ -564,7 +564,7 @@ export class WorldMapScene {
     this.rebuildBridges();
 
     // Keep the standing minifig snapped to the repositioned island if not mid-bridge
-    if (!this.travelSegment) {
+    if (!this.travelSegment && this.minifig) {
       const vis = this.islands.get(this.currentWorld);
       if (vis) this.minifig.group.position.copy(vis.dotCenter);
     }
