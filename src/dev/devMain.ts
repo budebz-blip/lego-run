@@ -13,6 +13,7 @@ import type {
   WorldId,
 } from '../core/types';
 import { getWordById, getWordsForWorld, WORD_BANK } from '../core/wordBank';
+import { getWordIconSvg } from '../core/wordIcons';
 import {
   applyStudioEnvironment,
   createBrickBlock,
@@ -27,7 +28,7 @@ import { createDefaultSave } from '../core/storage';
 import { PuzzleRoomScene } from '../engine/PuzzleRoomScene';
 import { RunnerScene } from '../engine/RunnerScene';
 import { WorldMapScene } from '../engine/WorldMapScene';
-import { renderPuzzleOverlay, renderWordPicture } from '../ui/PuzzleOverlay';
+import { NANO_WORD_ART, renderPuzzleOverlay, renderWordPicture } from '../ui/PuzzleOverlay';
 import { escapeHtml, renderFrenchWordHtml } from '../ui/wordMarkup';
 import '../styles/main.css';
 import './dev.css';
@@ -35,6 +36,7 @@ import './dev.css';
 type Selection =
   | { kind: 'overview' }
   | { kind: 'words-all' }
+  | { kind: 'words-compare' }
   | { kind: 'words-world'; world: WorldId }
   | { kind: 'word'; wordId: string }
   | { kind: 'part'; partId: string }
@@ -202,6 +204,9 @@ function renderTree(): void {
   wordsCh.className = `tree-children${!filterText && collapsed.has('grp-words') ? ' collapsed' : ''}`;
   if (matches('tous galerie mots')) {
     wordsCh.appendChild(makeLeaf('Tous les mots (galerie)', { kind: 'words-all' }, '#38bdf8'));
+  }
+  if (matches('images svg compare review mots')) {
+    wordsCh.appendChild(makeLeaf(`Images vs SVG (${WORD_BANK.length})`, { kind: 'words-compare' }, '#22c55e'));
   }
   for (const w of WORLDS) {
     const entries = getWordsForWorld(w, false).filter(
@@ -451,11 +456,13 @@ function renderWordGallery(words: WordEntry[], title: string, subtitle: string):
     <div class="dev-header">
       <div><h1>${escapeHtml(title)}</h1><p>${escapeHtml(subtitle)}</p></div>
       <div class="dev-toolbar">
+        <button class="dev-btn amber" id="btn-open-compare">Images vs SVG</button>
         <a class="dev-btn" href="/" target="_blank" style="text-decoration:none;">Ouvrir le jeu ↗</a>
       </div>
     </div>
     <div class="word-gallery" id="gallery"></div>
   `;
+  mainEl.querySelector('#btn-open-compare')?.addEventListener('click', () => select({ kind: 'words-compare' }));
   const grid = mainEl.querySelector('#gallery')!;
   for (const w of words) {
     const tile = document.createElement('button');
@@ -466,6 +473,109 @@ function renderWordGallery(words: WordEntry[], title: string, subtitle: string):
   }
 }
 
+function renderWordCompare(): void {
+  const imgCount = WORD_BANK.filter((w) => NANO_WORD_ART.has(w.id)).length;
+  const svgOnlyCount = WORD_BANK.length - imgCount;
+  let mode: 'all' | 'has-img' | 'svg-only' = 'all';
+  let worldFilter: WorldId | 0 = 0;
+  let q = '';
+
+  mainEl.innerHTML = `
+    <div class="dev-header">
+      <div>
+        <h1>Images vs SVG (${WORD_BANK.length})</h1>
+        <p>${imgCount} with 3D JPG · ${svgOnlyCount} SVG only · Tap any card to inspect word details</p>
+      </div>
+      <div class="dev-toolbar">
+        <input id="cmp-search" class="dev-search" style="width:200px;" type="search" placeholder="Filter word or id…" />
+      </div>
+    </div>
+    <div class="compare-toolbar" id="cmp-filters">
+      <button class="compare-chip active" data-mode="all">All (${WORD_BANK.length})</button>
+      <button class="compare-chip" data-mode="has-img">Has JPG (${imgCount})</button>
+      <button class="compare-chip" data-mode="svg-only">SVG only (${svgOnlyCount})</button>
+      <span class="compare-sep"></span>
+      <button class="compare-chip active" data-world="0">All W</button>
+      ${WORLDS.map((w) => `<button class="compare-chip" data-world="${w}">W${w}</button>`).join('')}
+    </div>
+    <div class="compare-count" id="cmp-count"></div>
+    <div class="compare-grid" id="cmp-grid"></div>
+  `;
+
+  const grid = mainEl.querySelector('#cmp-grid')!;
+  const countEl = mainEl.querySelector('#cmp-count')!;
+  const searchInput = mainEl.querySelector<HTMLInputElement>('#cmp-search')!;
+
+  const paint = (): void => {
+    const filtered = WORD_BANK.filter((w) => {
+      const hasImg = NANO_WORD_ART.has(w.id);
+      if (mode === 'has-img' && !hasImg) return false;
+      if (mode === 'svg-only' && hasImg) return false;
+      if (worldFilter !== 0 && w.world !== worldFilter) return false;
+      if (q) {
+        const hay = `${w.word} ${w.id}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    countEl.textContent = `Showing ${filtered.length} of ${WORD_BANK.length} words`;
+    grid.innerHTML = '';
+    for (const w of filtered) {
+      const hasImg = NANO_WORD_ART.has(w.id);
+      const card = document.createElement('button');
+      card.className = `compare-card${hasImg ? ' has-img' : ''}`;
+      const jpgSlot = hasImg
+        ? `<img src="./images/words/${w.id}.jpg" alt="${escapeHtml(w.word)}" loading="lazy" />`
+        : `<span class="compare-missing">No JPG</span>`;
+      card.innerHTML = `
+        <div class="compare-pair">
+          <div class="compare-slot">
+            <span class="compare-slot-lbl">JPG</span>
+            ${jpgSlot}
+          </div>
+          <div class="compare-slot">
+            <span class="compare-slot-lbl">SVG</span>
+            ${getWordIconSvg(w.id)}
+          </div>
+        </div>
+        <div class="compare-meta">
+          <div class="compare-word">${escapeHtml(w.word)}</div>
+          <div class="compare-badges">
+            <span class="compare-badge">W${w.world}</span>
+            <span class="compare-badge ${hasImg ? 'img' : 'svg'}">${hasImg ? 'IMG' : 'SVG'}</span>
+          </div>
+        </div>
+        <div class="compare-id">${escapeHtml(w.id)} · ${escapeHtml(w.graphemes.join('·'))}</div>
+      `;
+      card.addEventListener('click', () => select({ kind: 'word', wordId: w.id }));
+      grid.appendChild(card);
+    }
+  };
+
+  mainEl.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      mode = btn.dataset.mode as typeof mode;
+      mainEl.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('active', b === btn));
+      paint();
+    });
+  });
+
+  mainEl.querySelectorAll<HTMLButtonElement>('[data-world]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      worldFilter = Number(btn.dataset.world) as WorldId | 0;
+      mainEl.querySelectorAll('[data-world]').forEach((b) => b.classList.toggle('active', b === btn));
+      paint();
+    });
+  });
+
+  searchInput.addEventListener('input', () => {
+    q = searchInput.value.trim().toLowerCase();
+    paint();
+  });
+
+  paint();
+}
+
 function renderWordDetail(word: WordEntry): void {
   const scaffold = renderFrenchWordHtml(
     word.graphemes,
@@ -474,6 +584,13 @@ function renderWordDetail(word: WordEntry): void {
     getSilentHintMode(word.world),
     getSyllableTintEnabled(word.world),
   );
+  const hasImg = NANO_WORD_ART.has(word.id);
+  const visualHtml = hasImg
+    ? `<div class="compare-detail-pair">
+         <div class="word-big-svg"><span class="compare-slot-lbl">JPG</span><img src="./images/words/${word.id}.jpg" alt="${escapeHtml(word.word)}" style="width:100%;height:100%;object-fit:cover;border-radius:12px;" /></div>
+         <div class="word-big-svg"><span class="compare-slot-lbl">SVG</span>${getWordIconSvg(word.id)}</div>
+       </div>`
+    : `<div class="word-big-svg">${renderWordPicture(word.id)}</div>`;
   mainEl.innerHTML = `
     <div class="dev-header">
       <div>
@@ -481,13 +598,14 @@ function renderWordDetail(word: WordEntry): void {
         <p>Monde ${word.world} · ${escapeHtml(WORLD_THEMES[word.world].name)} · id: <code>${escapeHtml(word.id)}</code></p>
       </div>
       <div class="dev-toolbar">
+        <button class="dev-btn" id="btn-back-compare">← Images vs SVG</button>
         <button class="dev-btn" id="btn-back-world">← Galerie Monde ${word.world}</button>
         <button class="dev-btn amber" id="btn-try-gs">Tester dans grapheme-scramble</button>
       </div>
     </div>
     <div class="dev-card">
       <div class="word-detail-grid">
-        <div class="word-big-svg">${renderWordPicture(word.id)}</div>
+        ${visualHtml}
         <div class="meta-table">
           <div class="meta-label">Affichage en jeu</div>
           <div><span style="background:#fff;padding:6px 14px;border-radius:10px;display:inline-block;">${scaffold}</span></div>
@@ -507,6 +625,7 @@ function renderWordDetail(word: WordEntry): void {
       </div>
     </div>
   `;
+  mainEl.querySelector('#btn-back-compare')?.addEventListener('click', () => select({ kind: 'words-compare' }));
   mainEl.querySelector('#btn-back-world')?.addEventListener('click', () => select({ kind: 'words-world', world: word.world }));
   mainEl.querySelector('#btn-try-gs')?.addEventListener('click', () => select({ kind: 'puzzle', puzzleType: 'grapheme-scramble', world: word.world }));
 }
@@ -1286,6 +1405,8 @@ function renderMain(): void {
       `Tous les mots (${WORD_BANK.length})`,
       'Clique sur un mot pour voir ses briques de graphèmes, syllabes, lettres muettes et distracteurs.',
     );
+  } else if (current.kind === 'words-compare') {
+    renderWordCompare();
   } else if (current.kind === 'words-world') {
     const w = current.world;
     renderWordGallery(
