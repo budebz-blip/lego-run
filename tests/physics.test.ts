@@ -311,4 +311,41 @@ describe('physics', () => {
     expect(hurt?.type === 'hurt' && hurt.y).toBe(PHYSICS_CONSTANTS.lavaSurfaceY);
     expect(state.hearts).toBe(2);
   });
+
+  it('slows down backward wall-kick movement and smoothly returns to walking forward', () => {
+    const stretch = makeStretch({
+      platforms: [
+        { id: 'floor', x: -30, y: 0, w: 60, h: 1, kind: 'solid', colorIndex: 0, tier: 'main' },
+        { id: 'right-wall', x: 8, y: 1, w: 1.6, h: 7, kind: 'wall', colorIndex: 3, tier: 'wall' },
+      ],
+    });
+    const state = createRunnerState(stretch, 3);
+
+    // Run into the right wall, then kick backward into open space (no left wall!)
+    for (let i = 0; i < 120; i++) {
+      stepRunner(state, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    }
+    expect(state.wallSlideDir).toBe(1);
+
+    const kickEvs = stepRunner(state, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: true });
+    expect(kickEvs.some((e) => e.type === 'wall-jump')).toBe(true);
+    expect(state.facing).toBe(-1);
+    expect(state.vx).toBeLessThan(0);
+
+    // Simulate ~2.2 seconds without further input: character should decelerate, flip forward, and reach positive vx
+    let sawBackward = false;
+    let turnedForward = false;
+    for (let i = 0; i < 140; i++) {
+      stepRunner(state, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+      if (state.vx < 0) sawBackward = true;
+      if (sawBackward && state.facing === 1 && state.vx > 0) {
+        turnedForward = true;
+        break;
+      }
+    }
+    expect(sawBackward).toBe(true);
+    expect(turnedForward).toBe(true);
+    expect(state.facing).toBe(1);
+    expect(state.vx).toBeGreaterThan(0);
+  });
 });

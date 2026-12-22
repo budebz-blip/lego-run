@@ -1283,9 +1283,9 @@ export class RunnerScene {
     this.footLiftY += (targetLift - this.footLiftY) * Math.min(1, dt * 18);
 
     if (pipeDiveProgress > 0 && this.currentStretch.endType === 'pipe') {
-      // Slide cleanly behind the 2D pipe front plane (z=0.34) so minifig disappears INTO the 2D tube!
-      const diveY = this.currentStretch.endY + 2.35 - pipeDiveProgress * 2.55;
-      this.minifig.group.position.set(this.currentStretch.endX, diveY, 0.14);
+      // Place minifig well behind the 2D pipe front plane (z=0.34) so no 3D geometry pokes through while going down!
+      const diveY = this.currentStretch.endY + 2.35 - pipeDiveProgress * 2.6;
+      this.minifig.group.position.set(this.currentStretch.endX, diveY, -0.28);
       this.minifig.group.rotation.y = Math.PI * 0.15;
       this.minifig.group.rotation.z = 0;
       this.minifig.setPose('pipe-in');

@@ -8,6 +8,8 @@ import type {
 
 export const PHYSICS_CONSTANTS = {
   runSpeed: 6.2,
+  backwardGroundAccel: 9.0,
+  backwardAirAccel: 2.6,
   gravity: -28.0,
   jumpVelocity: 11.8,
   doubleJumpVelocity: 11.2,
@@ -224,7 +226,9 @@ export function stepRunner(
     events.push({ type: 'wall-jump', x: state.x, y: state.y + state.h * 0.4, dir: kickDir });
   } else if (state.jumpBufferTimer > 0 && state.coyoteTimer > 0) {
     state.vy = PHYSICS_CONSTANTS.jumpVelocity;
-    state.vx = state.facing * PHYSICS_CONSTANTS.runSpeed;
+    if (state.facing === 1 && state.vx >= 0) {
+      state.vx = Math.max(state.vx, PHYSICS_CONSTANTS.runSpeed);
+    }
     state.grounded = false;
     state.coyoteTimer = 0;
     state.jumpBufferTimer = 0;
@@ -246,13 +250,27 @@ export function stepRunner(
     state.vy *= 0.86;
   }
 
-  // Horizontal movement + gravity
+  // Horizontal movement + gravity:
+  // When running/flying backward after a wall-kick, apply forward acceleration so the character
+  // smoothly slows down, turns around, and accelerates back to forward auto-run instead of running backward forever.
   const prevX = state.x;
   const prevY = state.y;
-  if (state.grounded) {
-    state.vx = state.facing * PHYSICS_CONSTANTS.runSpeed;
+  if (state.facing === -1 || state.vx < 0) {
+    const accel = state.grounded
+      ? PHYSICS_CONSTANTS.backwardGroundAccel
+      : PHYSICS_CONSTANTS.backwardAirAccel;
+    state.vx = Math.min(PHYSICS_CONSTANTS.runSpeed, state.vx + accel * dt);
+    if (state.vx >= 0) {
+      state.facing = 1;
+    }
+  } else if (state.grounded) {
+    if (state.vx < PHYSICS_CONSTANTS.runSpeed) {
+      state.vx = Math.min(PHYSICS_CONSTANTS.runSpeed, state.vx + PHYSICS_CONSTANTS.backwardGroundAccel * dt);
+    } else {
+      state.vx = PHYSICS_CONSTANTS.runSpeed;
+    }
   } else if (!isWallKickArc) {
-    state.vx = state.facing * PHYSICS_CONSTANTS.runSpeed;
+    state.vx = Math.min(PHYSICS_CONSTANTS.runSpeed, state.vx + PHYSICS_CONSTANTS.backwardGroundAccel * dt);
   }
   state.vy += PHYSICS_CONSTANTS.gravity * dt;
   state.x += state.vx * dt;

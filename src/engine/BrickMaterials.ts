@@ -1542,22 +1542,22 @@ export function createPipe2D(
   const totalH = height + 0.55;
   const pipeW = 2.38;
 
-  // Dark inner opening backdrop slightly behind the front plane (so diving player sits between them)
+  // Dark inner opening backdrop pushed well behind the front plane so the diving 3D minifig sits cleanly between them
   const holeMat = new THREE.MeshBasicMaterial({
     color: '#090f1d',
     transparent: true,
     opacity: 0.92,
   });
   const holePlane = new THREE.Mesh(new THREE.PlaneGeometry(pipeW * 0.74, 0.34), holeMat);
-  holePlane.position.set(0, totalH - 0.22, -0.08);
+  holePlane.position.set(0, totalH - 0.22, -0.78);
   holePlane.renderOrder = baseRenderOrder - 1;
   group.add(holePlane);
 
-  // Main illustrated 2D front pipe plane
+  // Main illustrated 2D front pipe plane (opaque alpha-cutout so depth buffer cleanly hides the 3D character behind it!)
   const pipeMat = new THREE.MeshBasicMaterial({
     map: getPipe2DTexture(color, golden),
-    transparent: true,
-    alphaTest: 0.45,
+    transparent: false,
+    alphaTest: 0.5,
     depthWrite: true,
   });
   const front = new THREE.Mesh(new THREE.PlaneGeometry(pipeW, totalH), pipeMat);
