@@ -171,6 +171,12 @@ function refreshMapHud(): void {
       }
     },
     onOpenStudio: showStudio,
+    onUnlockAll: () => {
+      const allIds = ALL_LEVELS.map((l) => l.id);
+      saveState({ ...save, unlockedLevelIds: allIds });
+      scenes.worldMapScene.syncProgress(save);
+      refreshMapHud();
+    },
     onBackTitle: showTitle,
     onToggleFullscreen: toggleFullscreen,
   });

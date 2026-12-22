@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { WORLD_THEMES } from '../core/curriculum';
 import type { MinifigLoadout, RunnerState, RunnerStretch } from '../core/types';
 import {
-  createBrickBlock,
   createBrickPipe,
   createCheckeredFlag,
   createEngravedCoin,
+  createLayeredPlatform2D,
   createSkyTexture,
   getPlasticMaterial,
   getPlusFiveTexture,
@@ -45,6 +45,7 @@ export class RunnerScene {
   private readonly bgScrim: THREE.Mesh;
   private activeBgTex: THREE.Texture | null = null;
   private readonly platformMeshes = new Map<string, THREE.Object3D>();
+  private readonly platformZ = new Map<string, number>();
   private readonly studMeshes = new Map<string, THREE.Object3D>();
   private readonly slimeMeshes = new Map<string, THREE.Group>();
   private readonly particles: Particle[] = [];
@@ -118,6 +119,7 @@ export class RunnerScene {
   loadStretch(stretch: RunnerStretch): void {
     this.currentStretch = stretch;
     this.platformMeshes.clear();
+    this.platformZ.clear();
     this.studMeshes.clear();
     this.slimeMeshes.clear();
     while (this.worldGroup.children.length > 0) {
@@ -186,26 +188,23 @@ export class RunnerScene {
       }
     }
 
-    // Brick platforms (and cave walls)
+    // 2D-plane LEGO brick platforms (with upper tiers layered behind the foreground lane!)
     for (const p of stretch.platforms) {
-      let color = theme.platformColors[p.colorIndex % theme.platformColors.length];
-      if (p.kind === 'spring') color = '#facc15';
-      else if (p.kind === 'crumble') color = '#b45309';
-      else if (p.kind === 'moving-y' || p.kind === 'moving-x') color = '#0ea5e9';
-      else if (p.kind === 'wall') color = '#475569';
+      const isUpperTier = p.tier === 'upper';
+      const zLayer = isUpperTier ? -0.95 : 0;
 
-      const block = createBrickBlock(p.w, p.h, 2.8, color, p.kind !== 'wall', p.kind);
+      const block = createLayeredPlatform2D(p.w, p.h, stretch.world, p.kind, isUpperTier);
       if (p.kind === 'spring') {
         const pad = new THREE.Mesh(
-          new THREE.BoxGeometry(p.w * 0.72, 0.24, 2.0),
+          new THREE.BoxGeometry(p.w * 0.72, 0.24, 0.5),
           getPlasticMaterial('#ef4444', 0.28, 0.04, '#f97316', 0.16),
         );
-        pad.position.y = p.h / 2 + 0.26;
+        pad.position.set(0, p.h / 2 + 0.22, 0.14);
         block.add(pad);
         const coilMat = getPlasticMaterial('#cbd5e1', 0.24, 0.65);
         for (const cx of [-p.w * 0.22, p.w * 0.22]) {
-          const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.22, 12), coilMat);
-          coil.position.set(cx, p.h / 2 + 0.11, 0);
+          const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.22, 12), coilMat);
+          coil.position.set(cx, p.h / 2 + 0.08, 0.14);
           block.add(coil);
         }
       } else if (p.kind === 'wall') {
@@ -215,24 +214,25 @@ export class RunnerScene {
         for (let i = 0; i < steps; i++) {
           const cy = -p.h / 2 + 1.1 + i * ((p.h - 2.2) / Math.max(1, steps - 1));
           const cone = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.5, 4), chevMat);
-          cone.position.set(0, cy, 1.44);
+          cone.position.set(0, cy, 0.14);
           block.add(cone);
         }
       }
-      block.position.set(p.x + p.w / 2, p.y + p.h / 2, 0);
+      block.position.set(p.x + p.w / 2, p.y + p.h / 2, zLayer);
       this.worldGroup.add(block);
       this.platformMeshes.set(p.id, block);
+      this.platformZ.set(p.id, zLayer);
     }
 
-    // Engraved rotating golden coins with raised rims & embossed star relief
+    // Engraved rotating golden coins cleanly on the foreground plane
     for (const stud of stretch.studs) {
       const coin = createEngravedCoin();
-      coin.position.set(stud.x, stud.y, 0);
+      coin.position.set(stud.x, stud.y, 0.28);
       this.worldGroup.add(coin);
       this.studMeshes.set(stud.id, coin);
     }
 
-    // Cute patrolling brick slimes
+    // Cute patrolling brick slimes on the foreground plane
     const slimeMat = getPlasticMaterial(theme.slimeColor, 0.2, 0.05);
     const eyeMat = getPlasticMaterial('#ffffff', 0.2, 0);
     const pupilMat = getPlasticMaterial('#0f172a', 0.2, 0);
@@ -252,7 +252,7 @@ export class RunnerScene {
       const pR = pL.clone();
       pR.position.x = 0.18;
       sg.add(body, knob, eyeL, eyeR, pL, pR);
-      sg.position.set(sl.x, sl.y, 0);
+      sg.position.set(sl.x, sl.y, 0.25);
       this.worldGroup.add(sg);
       this.slimeMeshes.set(sl.id, sg);
     }
@@ -337,13 +337,14 @@ export class RunnerScene {
     this.time += dt;
     if (!this.currentStretch) return;
 
-    // Platform transforms & crumble shake
+    // Platform transforms & crumble shake (preserving foreground/recessed Z layers!)
     for (const p of this.currentStretch.platforms) {
       const ap = state.platforms[p.id];
       const obj = this.platformMeshes.get(p.id);
       if (!obj || !ap) continue;
       const shake = ap.crumbleState === 'shaking' ? Math.sin(this.time * 55) * 0.12 : 0;
-      obj.position.set(ap.x + p.w / 2 + shake, ap.y + p.h / 2, 0);
+      const zLayer = this.platformZ.get(p.id) ?? 0;
+      obj.position.set(ap.x + p.w / 2 + shake, ap.y + p.h / 2, zLayer);
     }
 
     // Coin spin & gentle bob
@@ -363,7 +364,7 @@ export class RunnerScene {
     for (const s of state.slimes) {
       const mesh = this.slimeMeshes.get(s.id);
       if (!mesh) continue;
-      mesh.position.set(s.x, s.y, 0);
+      mesh.position.set(s.x, s.y, 0.25);
       if (s.squished) {
         mesh.scale.set(1.35, 0.2, 1.35);
         mesh.visible = s.squishTimer < 0.35;
@@ -380,14 +381,14 @@ export class RunnerScene {
       arrow.rotation.y = this.time * 2;
     }
 
-    // Minifig position & pose
+    // Minifig position & pose (clearly in front of recessed 2D upper-tier platforms!)
     if (pipeDiveProgress > 0 && this.currentStretch.endType === 'pipe') {
       const diveY = this.currentStretch.endY + 2.4 - pipeDiveProgress * 2.6;
-      this.minifig.group.position.set(this.currentStretch.endX, diveY, 0);
+      this.minifig.group.position.set(this.currentStretch.endX, diveY, 0.1);
       this.minifig.group.rotation.y = Math.PI * 0.2;
       this.minifig.setPose('pipe-in');
     } else {
-      this.minifig.group.position.set(state.x, state.y, 0);
+      this.minifig.group.position.set(state.x, state.y, 0.34);
       const isWallSliding = state.wallSlideDir !== 0 && !state.grounded;
       this.minifig.group.rotation.y =
         state.facing === 1 ? Math.PI / 2 : -Math.PI / 2;

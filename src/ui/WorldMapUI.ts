@@ -6,6 +6,7 @@ export interface WorldMapHudCallbacks {
   onEnterSelectedWorld: () => void;
   onStepWorld: (delta: -1 | 1) => void;
   onOpenStudio: () => void;
+  onUnlockAll: () => void;
   onBackTitle: () => void;
   onToggleFullscreen: () => void;
 }
@@ -53,6 +54,8 @@ export function renderWorldMapHud(
     })
     .join('');
 
+  const allUnlocked = ALL_LEVELS.every((l) => save.unlockedLevelIds.includes(l.id));
+
   container.innerHTML = `
     <div class="map-hud-overlay">
       <div class="map-topbar">
@@ -61,6 +64,7 @@ export function renderWorldMapHud(
           <span class="hud-pill"><span class="stud-dot"></span> ${save.studs}</span>
         </div>
         <div class="map-topbar-group">
+          <button class="brick-btn ${allUnlocked ? 'green' : 'purple'}" id="btn-map-unlock" style="font-size:18px;padding:8px 14px;" aria-label="Unlock All" ${allUnlocked ? 'disabled' : ''}>${allUnlocked ? '✓' : '🔓'}</button>
           <button class="brick-btn yellow" id="btn-map-studio" style="font-size:22px;padding:8px 16px;" aria-label="Studio">🎨</button>
           <button class="brick-btn blue" id="btn-map-fs" style="font-size:20px;padding:8px 14px;" aria-label="Fullscreen">⛶</button>
         </div>
@@ -79,6 +83,7 @@ export function renderWorldMapHud(
   `;
 
   container.querySelector('#btn-map-home')?.addEventListener('click', cb.onBackTitle);
+  container.querySelector('#btn-map-unlock')?.addEventListener('click', cb.onUnlockAll);
   container.querySelector('#btn-map-studio')?.addEventListener('click', cb.onOpenStudio);
   container.querySelector('#btn-map-fs')?.addEventListener('click', cb.onToggleFullscreen);
   container.querySelector('#btn-w-prev')?.addEventListener('click', () => cb.onStepWorld(-1));
