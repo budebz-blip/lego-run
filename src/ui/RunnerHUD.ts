@@ -44,23 +44,44 @@ export function renderRunnerHud(
 
   const heartsEl = container.querySelector('#hud-hearts')!;
   const studsEl = container.querySelector('#hud-studs')!;
+  const studsPill = studsEl.closest<HTMLElement>('.hud-pill');
   const progressDots = [...container.querySelectorAll<HTMLElement>('[data-step]')];
   const hintEl = container.querySelector<HTMLElement>('#runner-tap-hint');
   const countdownEl = container.querySelector<HTMLElement>('#hud-countdown');
   let lastShownCount = 0;
+  let lastHearts = -1;
+  let lastMaxHearts = -1;
+  let lastStuds = -1;
+  let lastStageStep = -1;
 
   return {
     update(hearts: number, maxHearts: number, studs: number, stageStep: number, countdownSec = 0): void {
-      let hHtml = '';
-      for (let i = 0; i < maxHearts; i++) {
-        hHtml += `<span class="heart-icon${i >= hearts ? ' lost' : ''}">❤️</span>`;
+      if (hearts !== lastHearts || maxHearts !== lastMaxHearts) {
+        lastHearts = hearts;
+        lastMaxHearts = maxHearts;
+        let hHtml = '';
+        for (let i = 0; i < maxHearts; i++) {
+          hHtml += `<span class="heart-icon${i >= hearts ? ' lost' : ''}">❤️</span>`;
+        }
+        heartsEl.innerHTML = hHtml;
       }
-      heartsEl.innerHTML = hHtml;
-      studsEl.textContent = String(studs);
-      progressDots.forEach((dot, idx) => {
-        dot.classList.toggle('done', idx < stageStep);
-        dot.classList.toggle('active', idx === stageStep);
-      });
+      if (studs !== lastStuds) {
+        const gained = lastStuds >= 0 && studs > lastStuds;
+        lastStuds = studs;
+        studsEl.textContent = String(studs);
+        if (gained && studsPill) {
+          studsPill.classList.remove('stud-pop');
+          void studsPill.offsetWidth;
+          studsPill.classList.add('stud-pop');
+        }
+      }
+      if (stageStep !== lastStageStep) {
+        lastStageStep = stageStep;
+        progressDots.forEach((dot, idx) => {
+          dot.classList.toggle('done', idx < stageStep);
+          dot.classList.toggle('active', idx === stageStep);
+        });
+      }
       if (countdownEl) {
         const display = countdownSec > 0 ? Math.ceil(countdownSec) : 0;
         if (display > 0) {
