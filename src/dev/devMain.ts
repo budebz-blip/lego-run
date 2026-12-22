@@ -1443,6 +1443,88 @@ function renderMain(): void {
   }
 }
 
+function getAdjacentSelection(sel: Selection, delta: -1 | 1): Selection | null {
+  let list: Selection[] = [];
+  if (sel.kind === 'word') {
+    list = WORD_BANK.map((w) => ({ kind: 'word', wordId: w.id }));
+  } else if (sel.kind === 'words-world') {
+    list = WORLDS.map((w) => ({ kind: 'words-world', world: w }));
+  } else if (sel.kind === 'part') {
+    list = MINIFIG_CATALOG.map((p) => ({ kind: 'part', partId: p.id }));
+  } else if (sel.kind === 'preset') {
+    list = HERO_PRESETS.map((p) => ({ kind: 'preset', presetId: p.id }));
+  } else if (sel.kind === 'room') {
+    list = WORLDS.map((w) => ({ kind: 'room', world: w }));
+  } else if (sel.kind === 'level') {
+    list = ALL_LEVELS.flatMap((l) =>
+      ([0, 1, 2] as const).map((idx) => ({ kind: 'level' as const, levelId: l.id, stretchIndex: idx })),
+    );
+  } else if (sel.kind === 'puzzle') {
+    list = PUZZLE_META.flatMap((pm) =>
+      WORLDS.map((w) => ({ kind: 'puzzle' as const, puzzleType: pm.type, world: w })),
+    );
+  } else {
+    return null;
+  }
+  const key = selKey(sel);
+  const idx = list.findIndex((item) => selKey(item) === key);
+  if (idx < 0 || list.length <= 1) return null;
+  const nextIdx = (idx + delta + list.length) % list.length;
+  return list[nextIdx];
+}
+
+function stepAsset(delta: -1 | 1): void {
+  const next = getAdjacentSelection(current, delta);
+  if (next) select(next);
+}
+
+// Swipe left = next asset, swipe right = previous asset (ignores 3D canvases, puzzle stage, inputs, & drawer)
+let swipeStartX = 0;
+let swipeStartY = 0;
+let swipeActive = false;
+
+mainEl.addEventListener(
+  'touchstart',
+  (e) => {
+    if (e.touches.length !== 1) return;
+    if (shellEl?.classList.contains('drawer-open')) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('canvas, .dev-3d-wrap, .dev-phone-stage, input, textarea, select')) {
+      swipeActive = false;
+      return;
+    }
+    swipeActive = true;
+    swipeStartX = e.touches[0].clientX;
+    swipeStartY = e.touches[0].clientY;
+  },
+  { passive: true },
+);
+
+mainEl.addEventListener(
+  'touchend',
+  (e) => {
+    if (!swipeActive || e.changedTouches.length !== 1) return;
+    swipeActive = false;
+    const dx = e.changedTouches[0].clientX - swipeStartX;
+    const dy = e.changedTouches[0].clientY - swipeStartY;
+    if (Math.abs(dx) >= 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      stepAsset(dx < 0 ? 1 : -1);
+    }
+  },
+  { passive: true },
+);
+
+mainEl.addEventListener('touchcancel', () => {
+  swipeActive = false;
+});
+
+window.addEventListener('keydown', (e) => {
+  const tag = (e.target as HTMLElement | null)?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (e.key === 'ArrowRight') stepAsset(1);
+  else if (e.key === 'ArrowLeft') stepAsset(-1);
+});
+
 searchEl.addEventListener('input', () => {
   filterText = searchEl.value.trim().toLowerCase();
   renderTree();
