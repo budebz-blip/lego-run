@@ -10,6 +10,15 @@ export interface WorldMapCallbacks {
   onToggleFullscreen: () => void;
 }
 
+const WORLD_ICONS: Record<WorldId, string> = {
+  1: '🌿',
+  2: '🏖️',
+  3: '🌲',
+  4: '☁️',
+  5: '🌋',
+  6: '🏰',
+};
+
 export function renderWorldMap(
   container: HTMLElement,
   save: SaveState,
@@ -22,6 +31,7 @@ export function renderWorldMap(
     .map((wId) => {
       const theme = WORLD_THEMES[wId];
       const levels = ALL_LEVELS.filter((l) => l.world === wId);
+      // Show only the actual French grapheme sounds introduced in this world (curriculum content, not UI prose)
       const chips = getWorldNewGraphemes(wId)
         .slice(0, 8)
         .map((g) => `<span class="mini-chip">${escapeHtml(g)}</span>`)
@@ -40,17 +50,17 @@ export function renderWorldMap(
           const icon = isDone ? '★' : isUnlocked ? `${lvl.levelNumber}` : '🔒';
           return `<button class="${cls.join(' ')}" data-level="${lvl.id}" ${
             isUnlocked ? '' : 'disabled'
-          }><span>${icon}</span><span style="font-size:10px;opacity:0.75;">${
-            isDone ? 'OK' : `Niv. ${lvl.levelNumber}`
-          }</span></button>`;
+          } aria-label="${wId}-${lvl.levelNumber}"><span style="font-size:24px;">${icon}</span></button>`;
         })
         .join('');
 
       return `
         <section class="world-card" style="background: linear-gradient(160deg, ${theme.platformColors[0]}, ${theme.roomFloorColor});">
           <div>
-            <p class="world-card-title">${wId}. ${escapeHtml(theme.name)}</p>
-            <p class="world-card-sub">Nouveaux sons :</p>
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+              <span style="font-size:28px;">${WORLD_ICONS[wId]}</span>
+              <span style="font-size:22px;font-weight:900;text-shadow:0 2px 0 rgba(0,0,0,0.3);">${wId}</span>
+            </div>
             <div class="world-graphemes">${chips}</div>
           </div>
           <div class="level-nodes">${nodes}</div>
@@ -63,12 +73,12 @@ export function renderWorldMap(
     <div class="map-screen">
       <div class="map-topbar">
         <div class="map-topbar-group">
-          <button class="brick-btn white" id="btn-map-home" style="padding:8px 12px;">←</button>
+          <button class="brick-btn white" id="btn-map-home" style="padding:8px 14px;" aria-label="Home">←</button>
           <span class="hud-pill"><span class="stud-dot"></span> ${save.studs}</span>
         </div>
         <div class="map-topbar-group">
-          <button class="brick-btn yellow" id="btn-map-studio">🎨 Personnage</button>
-          <button class="brick-btn blue" id="btn-map-fs" style="padding:8px 12px;" title="Plein écran">⛶</button>
+          <button class="brick-btn yellow" id="btn-map-studio" style="font-size:22px;padding:8px 16px;" aria-label="Studio">🎨</button>
+          <button class="brick-btn blue" id="btn-map-fs" style="font-size:20px;padding:8px 14px;" aria-label="Fullscreen">⛶</button>
         </div>
       </div>
       <div class="map-scroll" id="map-scroll">${cardsHtml}</div>
@@ -86,7 +96,6 @@ export function renderWorldMap(
     });
   });
 
-  // Scroll the latest unlocked level card gently into view
   const currentBtn = container.querySelector('.level-node.current');
   currentBtn?.closest('.world-card')?.scrollIntoView({ inline: 'center', behavior: 'instant' });
 }

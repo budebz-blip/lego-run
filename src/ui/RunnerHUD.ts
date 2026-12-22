@@ -9,16 +9,15 @@ export function renderRunnerHud(
   showTapHint: boolean,
   onQuit: () => void,
 ): RunnerHudHandles {
-  // 6 progress markers: run1, pipe1, run2, pipe2, run3, pipe3/flag
   container.innerHTML = `
     <div class="runner-hud">
       <div class="runner-hud-left">
-        <button class="brick-btn white" id="btn-run-back" style="padding:6px 12px;min-height:44px;">←</button>
+        <button class="brick-btn white" id="btn-run-back" style="padding:6px 12px;min-height:44px;" aria-label="Map">←</button>
         <span class="hud-pill hearts-row" id="hud-hearts"></span>
         <span class="hud-pill"><span class="stud-dot"></span> <span id="hud-studs">0</span></span>
       </div>
       <div class="runner-hud-right">
-        <div class="progress-track" id="hud-progress" title="${levelLabel}">
+        <div class="progress-track" id="hud-progress" aria-label="${levelLabel}">
           <span class="progress-dot" data-step="0"></span>
           <span class="progress-dot pipe" data-step="1"></span>
           <span class="progress-dot" data-step="2"></span>
@@ -28,7 +27,7 @@ export function renderRunnerHud(
         </div>
       </div>
     </div>
-    ${showTapHint ? `<div class="tap-hint" id="runner-tap-hint">Touche l'écran pour sauter !</div>` : ''}
+    ${showTapHint ? `<div class="tap-hint" id="runner-tap-hint" style="font-size:28px;padding:6px 14px;">👆 ⤴</div>` : ''}
   `;
 
   container.querySelector('#btn-run-back')?.addEventListener('click', (e) => {

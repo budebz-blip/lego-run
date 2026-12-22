@@ -1,146 +1,183 @@
-import { BASE_COLORS, MINIFIG_CATALOG, SKIN_COLORS } from '../core/catalog';
-import type { PartCategory, SaveState } from '../core/types';
+import { BASE_COLORS, HERO_PRESETS, MINIFIG_CATALOG, SKIN_COLORS } from '../core/catalog';
+import type { MinifigLoadout, PartCategory, SaveState } from '../core/types';
 import { escapeHtml } from './wordMarkup';
 
 export interface StudioCallbacks {
   onBuy: (partId: string) => void;
   onEquip: (partId: string) => void;
+  onApplyPreset: (loadout: MinifigLoadout) => void;
   onColorChange: (category: PartCategory | 'skin', color: string) => void;
   onClose: () => void;
 }
 
-const TABS: { id: PartCategory; label: string; icon: string }[] = [
-  { id: 'hair', label: 'Coiffure', icon: '👑' },
-  { id: 'shirt', label: 'Haut', icon: '👕' },
-  { id: 'pants', label: 'Pantalon', icon: '👖' },
-  { id: 'accessory', label: 'Accessoire', icon: '🎒' },
+type StudioTab = PartCategory | 'presets';
+
+const TABS: { id: StudioTab; icon: string }[] = [
+  { id: 'presets', icon: '⭐' },
+  { id: 'hair', icon: '👑' },
+  { id: 'shirt', icon: '👕' },
+  { id: 'pants', icon: '👖' },
+  { id: 'accessory', icon: '🎒' },
 ];
 
 const PART_EMOJI: Record<string, string> = {
+  none: '🙂',
   swoop: '💇',
   bob: '👩',
   spiky: '⚡',
   ponytail: '🎀',
   afro: '☁️',
   cap: '🧢',
+  hardhat: '🚧',
+  police: '🚓',
+  firehat: '🚒',
   pirate: '🏴‍☠️',
   wizard: '🧙',
+  knight: '⚔️',
   astro: '🚀',
+  trooper: '🪖',
+  spider: '🕷️',
+  bat: '🦇',
+  wolverine: '⚡',
   crown: '👑',
   plain: '👕',
   stripes: '🦓',
   star: '⭐',
-  overalls: '🧑‍🔧',
+  overalls: '🔧',
+  worker: '🚧',
+  fireman: '🚒',
   explorer: '🧭',
   hero: '🦸',
-  knight: '🛡️',
   shorts: '🩳',
   boots: '👢',
-  armor: '⚔️',
-  none: '✖',
+  armor: '🛡️',
   glasses: '🕶️',
   scarf: '🧣',
+  wrench: '🔧',
   backpack: '🎒',
   headphones: '🎧',
-  cape: '🦇',
+  hose: '💧',
+  baton: '🔦',
+  cape: '🦸',
+  batcape: '🦇',
+  sword: '⚔️',
   wand: '✨',
   shield: '🛡️',
+  claws: '⚔️',
   jetpack: '🔥',
 };
 
 export function renderStudioUI(
   container: HTMLElement,
   save: SaveState,
-  activeTab: PartCategory,
-  onTabChange: (tab: PartCategory) => void,
+  activeTab: StudioTab,
+  onTabChange: (tab: StudioTab) => void,
   cb: StudioCallbacks,
 ): void {
-  const parts = MINIFIG_CATALOG.filter((p) => p.category === activeTab);
-  const equippedId =
-    activeTab === 'hair'
-      ? save.loadout.hairId
-      : activeTab === 'shirt'
-        ? save.loadout.shirtId
-        : activeTab === 'pants'
-          ? save.loadout.pantsId
-          : save.loadout.accessoryId;
-
-  const activeColor =
-    activeTab === 'hair'
-      ? save.loadout.hairColor
-      : activeTab === 'shirt'
-        ? save.loadout.shirtColor
-        : activeTab === 'pants'
-          ? save.loadout.pantsColor
-          : save.loadout.accessoryColor;
-
   const tabsHtml = TABS.map(
-    (t) => `<button class="studio-tab${t.id === activeTab ? ' active' : ''}" data-tab="${t.id}">${t.icon} ${t.label}</button>`,
+    (t) => `<button class="studio-tab${t.id === activeTab ? ' active' : ''}" data-tab="${t.id}" style="font-size:20px;">${t.icon}</button>`,
   ).join('');
 
-  const swatchesHtml = BASE_COLORS.map(
-    (c) => `<button class="color-swatch${c === activeColor ? ' active' : ''}" style="background:${c};" data-color="${c}"></button>`,
-  ).join('');
+  let bodyHtml = '';
+  if (activeTab === 'presets') {
+    bodyHtml = `<div class="studio-grid">${HERO_PRESETS.map(
+      (preset) => `
+        <button class="part-card owned" data-preset="${preset.id}" title="${escapeHtml(preset.name)}">
+          <span class="part-preview-dot" style="background:${preset.accent};width:44px;height:44px;font-size:24px;">${preset.icon}</span>
+        </button>`,
+    ).join('')}</div>`;
+  } else {
+    const parts = MINIFIG_CATALOG.filter((p) => p.category === activeTab);
+    const equippedId =
+      activeTab === 'hair'
+        ? save.loadout.hairId
+        : activeTab === 'shirt'
+          ? save.loadout.shirtId
+          : activeTab === 'pants'
+            ? save.loadout.pantsId
+            : save.loadout.accessoryId;
 
-  const skinSwatches =
-    activeTab === 'hair'
-      ? `<span style="font-size:11px;font-weight:900;color:#475569;margin-left:6px;">Peau</span>` +
-        SKIN_COLORS.map(
-          (c) => `<button class="color-swatch${c === save.loadout.skinColor ? ' active' : ''}" style="background:${c};" data-skin="${c}"></button>`,
-        ).join('')
-      : '';
+    const activeColor =
+      activeTab === 'hair'
+        ? save.loadout.hairColor
+        : activeTab === 'shirt'
+          ? save.loadout.shirtColor
+          : activeTab === 'pants'
+            ? save.loadout.pantsColor
+            : save.loadout.accessoryColor;
 
-  const gridHtml = parts
-    .map((p) => {
-      const owned = save.ownedPartIds.includes(p.id);
-      const equipped = equippedId === p.id;
-      const canAfford = save.studs >= p.price;
-      const cls = ['part-card'];
-      if (equipped) cls.push('equipped');
-      else if (owned) cls.push('owned');
+    const swatchesHtml = BASE_COLORS.map(
+      (c) => `<button class="color-swatch${c === activeColor ? ' active' : ''}" style="background:${c};" data-color="${c}"></button>`,
+    ).join('');
 
-      const badge = equipped
-        ? '<span style="color:#15803d;">Équipé</span>'
-        : owned
-          ? '<span style="color:#2563eb;">Mettre</span>'
-          : `<span style="display:inline-flex;align-items:center;gap:4px;color:${
-              canAfford ? '#92400e' : '#94a3b8'
-            };"><span class="stud-dot" style="width:12px;height:12px;"></span>${p.price}</span>`;
+    const skinSwatches =
+      activeTab === 'hair'
+        ? SKIN_COLORS.map(
+            (c) => `<button class="color-swatch${c === save.loadout.skinColor ? ' active' : ''}" style="background:${c};border-radius:8px;" data-skin="${c}"></button>`,
+          ).join('')
+        : '';
 
-      return `
-        <button class="${cls.join(' ')}" data-part="${p.id}" ${!owned && !canAfford ? 'disabled style="opacity:0.6;"' : ''}>
-          <span class="part-preview-dot" style="background:${p.defaultColor};">${PART_EMOJI[p.style] ?? '🧱'}</span>
-          <span>${escapeHtml(p.name)}</span>
-          ${badge}
-        </button>
-      `;
-    })
-    .join('');
+    const gridHtml = parts
+      .map((p) => {
+        const owned = save.ownedPartIds.includes(p.id);
+        const equipped = equippedId === p.id;
+        const canAfford = save.studs >= p.price;
+        const cls = ['part-card'];
+        if (equipped) cls.push('equipped');
+        else if (owned) cls.push('owned');
+
+        const badge = equipped
+          ? '<span style="color:#15803d;font-size:16px;">✓</span>'
+          : owned
+            ? '<span style="color:#2563eb;font-size:14px;">●</span>'
+            : `<span style="display:inline-flex;align-items:center;gap:4px;color:${
+                canAfford ? '#92400e' : '#94a3b8'
+              };"><span class="stud-dot" style="width:12px;height:12px;"></span>${p.price}</span>`;
+
+        return `
+          <button class="${cls.join(' ')}" data-part="${p.id}" ${!owned && !canAfford ? 'disabled style="opacity:0.6;"' : ''}>
+            <span class="part-preview-dot" style="background:${p.defaultColor};">${PART_EMOJI[p.style] ?? '🧱'}</span>
+            ${badge}
+          </button>
+        `;
+      })
+      .join('');
+
+    bodyHtml = `
+      <div class="studio-colors">${swatchesHtml}${skinSwatches}</div>
+      <div class="studio-grid">${gridHtml}</div>
+    `;
+  }
 
   container.innerHTML = `
     <div class="studio-topbar">
-      <button class="brick-btn white" id="btn-studio-close">← Retour</button>
+      <button class="brick-btn white" id="btn-studio-close" style="font-size:20px;" aria-label="Back">←</button>
       <span class="hud-pill"><span class="stud-dot"></span> ${save.studs}</span>
     </div>
     <div class="studio-screen">
       <div class="studio-panel">
         <div class="studio-tabs">${tabsHtml}</div>
-        <div class="studio-colors">${swatchesHtml}${skinSwatches}</div>
-        <div class="studio-grid">${gridHtml}</div>
+        ${bodyHtml}
       </div>
     </div>
-    <div class="studio-spin-hint">Glisse pour tourner</div>
+    <div class="studio-spin-hint" style="font-size:18px;">⟲ ⟳</div>
   `;
 
   container.querySelector('#btn-studio-close')?.addEventListener('click', cb.onClose);
   container.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      onTabChange(btn.dataset.tab as PartCategory);
+      onTabChange(btn.dataset.tab as StudioTab);
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = HERO_PRESETS.find((p) => p.id === btn.dataset.preset);
+      if (preset) cb.onApplyPreset(preset.loadout);
     });
   });
   container.querySelectorAll<HTMLButtonElement>('[data-color]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      if (btn.dataset.color) cb.onColorChange(activeTab, btn.dataset.color);
+      if (btn.dataset.color && activeTab !== 'presets') cb.onColorChange(activeTab, btn.dataset.color);
     });
   });
   container.querySelectorAll<HTMLButtonElement>('[data-skin]').forEach((btn) => {

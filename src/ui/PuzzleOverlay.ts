@@ -44,8 +44,8 @@ export function renderPuzzleOverlay(
   container.innerHTML = `
     <div class="puzzle-topbar">
       <div style="display:flex;gap:8px;align-items:center;">
-        <button class="brick-btn white" id="btn-pz-map" style="padding:6px 12px;min-height:44px;">←</button>
-        <span class="hud-pill">Salle ${roomIndex + 1}/3</span>
+        <button class="brick-btn white" id="btn-pz-map" style="padding:6px 12px;min-height:44px;" aria-label="Map">←</button>
+        <span class="hud-pill">${roomIndex + 1}/3</span>
       </div>
       <span class="hud-pill"><span class="stud-dot"></span> <span id="pz-studs">${totalStuds}</span></span>
     </div>
@@ -72,7 +72,7 @@ export function renderPuzzleOverlay(
       <span class="hud-pill" style="background:#dcfce7;border-color:#16a34a;">
         +${reward} <span class="stud-dot"></span>
       </span>
-      <button class="brick-btn yellow pulse" id="btn-exit-pipe">Sortie →</button>
+      <button class="brick-btn yellow pulse" id="btn-exit-pipe" style="font-size:24px;padding:10px 26px;" aria-label="Next">➔</button>
     `;
     board.appendChild(bar);
     bar.querySelector('#btn-exit-pipe')?.addEventListener('click', cb.onExitPipe);
@@ -155,7 +155,7 @@ function mountReadToPicture(
     .join('');
 
   board.innerHTML = `
-    <p class="puzzle-header-label">Lis le mot et touche l'image</p>
+    <p class="puzzle-header-label" style="font-size:20px;">👀 ➔ 🖼️</p>
     <div style="background:#fff;padding:8px 20px;border-radius:16px;border:3px solid #cbd5e1;">
       ${wordHtml}
     </div>
@@ -198,7 +198,7 @@ function mountPictureToWord(
     .join('');
 
   board.innerHTML = `
-    <p class="puzzle-header-label">Trouve le bon mot</p>
+    <p class="puzzle-header-label" style="font-size:20px;">🖼️ ➔</p>
     <div class="word-pic-frame">${getWordIconSvg(puzzle.target.id)}</div>
     <div class="choices-grid">${cards}</div>
   `;
@@ -334,7 +334,7 @@ function mountGraphemeScramble(
     .join('');
 
   board.innerHTML = `
-    <p class="puzzle-header-label">Assemble les briques dans l'ordre</p>
+    <p class="puzzle-header-label" style="font-size:20px;">🖼️ ➔ 🧩</p>
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:center;">
       <div class="word-pic-frame">${getWordIconSvg(puzzle.target.id)}</div>
       <div class="slots-row" id="gs-slots">${slotsHtml}</div>
@@ -410,7 +410,7 @@ function mountSyllableBuilder(
     .join('');
 
   board.innerHTML = `
-    <p class="puzzle-header-label">Construis le mot avec les syllabes</p>
+    <p class="puzzle-header-label" style="font-size:20px;">🧩 + 🧩</p>
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:center;">
       <div class="word-pic-frame">${getWordIconSvg(puzzle.target.id)}</div>
       <div class="slots-row">${slotsHtml}</div>
@@ -486,7 +486,7 @@ function mountMissingBrick(
     .join('');
 
   board.innerHTML = `
-    <p class="puzzle-header-label">Complète la brique manquante</p>
+    <p class="puzzle-header-label" style="font-size:20px;">❓</p>
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:center;">
       <div class="word-pic-frame">${getWordIconSvg(puzzle.target.id)}</div>
       <div class="slots-row">${slotsHtml}</div>
@@ -550,7 +550,7 @@ function mountWordMatch(
     .join('');
 
   board.innerHTML = `
-    <p class="puzzle-header-label">Relie chaque mot à son image</p>
+    <p class="puzzle-header-label" style="font-size:20px;">🔗</p>
     <div class="match-columns">
       <div class="match-col">${wordsHtml}</div>
       <div class="match-col" style="align-items:center;">${picsHtml}</div>

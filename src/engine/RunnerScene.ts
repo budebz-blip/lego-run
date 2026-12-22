@@ -5,9 +5,10 @@ import {
   createBrickBlock,
   createBrickPipe,
   createCheckeredFlag,
+  createEngravedCoin,
   createSkyTexture,
-  getCoinGeometry,
   getPlasticMaterial,
+  getPlusFiveTexture,
 } from './BrickMaterials';
 import { createMinifig, type MinifigController } from './MinifigBuilder';
 
@@ -20,6 +21,18 @@ interface Particle {
   maxLife: number;
 }
 
+interface Shockwave {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+}
+
+interface FloatingBadge {
+  sprite: THREE.Sprite;
+  life: number;
+  maxLife: number;
+}
+
 export class RunnerScene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 140);
@@ -27,9 +40,13 @@ export class RunnerScene {
   private readonly worldGroup = new THREE.Group();
   private readonly fxGroup = new THREE.Group();
   private readonly platformMeshes = new Map<string, THREE.Object3D>();
-  private readonly studMeshes = new Map<string, THREE.Mesh>();
+  private readonly studMeshes = new Map<string, THREE.Object3D>();
   private readonly slimeMeshes = new Map<string, THREE.Group>();
   private readonly particles: Particle[] = [];
+  private readonly shockwaves: Shockwave[] = [];
+  private readonly badges: FloatingBadge[] = [];
+  private shakeTimer = 0;
+  private shakeIntensity = 0;
   private endProp: THREE.Group | null = null;
   private currentStretch: RunnerStretch | null = null;
   private time = 0;
@@ -116,27 +133,30 @@ export class RunnerScene {
       else if (p.kind === 'crumble') color = '#b45309';
       else if (p.kind === 'moving-y' || p.kind === 'moving-x') color = '#0ea5e9';
 
-      const block = createBrickBlock(p.w, p.h, 2.8, color, true);
+      const block = createBrickBlock(p.w, p.h, 2.8, color, true, p.kind);
       if (p.kind === 'spring') {
         const pad = new THREE.Mesh(
-          new THREE.BoxGeometry(p.w * 0.72, 0.28, 1.9),
-          getPlasticMaterial('#ef4444', 0.2, 0.08, '#f97316', 0.2),
+          new THREE.BoxGeometry(p.w * 0.72, 0.24, 2.0),
+          getPlasticMaterial('#ef4444', 0.28, 0.04, '#f97316', 0.16),
         );
-        pad.position.y = p.h / 2 + 0.2;
+        pad.position.y = p.h / 2 + 0.26;
         block.add(pad);
+        const coilMat = getPlasticMaterial('#cbd5e1', 0.24, 0.65);
+        for (const cx of [-p.w * 0.22, p.w * 0.22]) {
+          const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.22, 12), coilMat);
+          coil.position.set(cx, p.h / 2 + 0.11, 0);
+          block.add(coil);
+        }
       }
       block.position.set(p.x + p.w / 2, p.y + p.h / 2, 0);
       this.worldGroup.add(block);
       this.platformMeshes.set(p.id, block);
     }
 
-    // Golden rotating studs
-    const studMat = getPlasticMaterial('#facc15', 0.16, 0.55, '#f59e0b', 0.2);
+    // Engraved rotating golden coins with raised rims & embossed star relief
     for (const stud of stretch.studs) {
-      const coin = new THREE.Mesh(getCoinGeometry(), studMat);
-      coin.rotation.x = Math.PI / 2;
+      const coin = createEngravedCoin();
       coin.position.set(stud.x, stud.y, 0);
-      coin.castShadow = true;
       this.worldGroup.add(coin);
       this.studMeshes.set(stud.id, coin);
     }
@@ -186,6 +206,42 @@ export class RunnerScene {
     this.worldGroup.add(this.endProp);
   }
 
+  shake(intensity = 0.25, duration = 0.22): void {
+    this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+    this.shakeTimer = Math.max(this.shakeTimer, duration);
+  }
+
+  /** Juicy stomp effect: expanding shockwave ring + floating +5 coin badge + brick burst + camera shake. */
+  stompEffect(x: number, y: number, color: string): void {
+    this.burst(x, y, color, 14);
+    this.burst(x, y + 0.2, '#facc15', 8);
+    this.shake(0.28, 0.22);
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.25, 0.48, 28),
+      new THREE.MeshBasicMaterial({
+        color: '#fef08a',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.95,
+      }),
+    );
+    ring.position.set(x, y - 0.15, 0.4);
+    this.fxGroup.add(ring);
+    this.shockwaves.push({ mesh: ring, life: 0, maxLife: 0.42 });
+
+    const spriteMat = new THREE.SpriteMaterial({
+      map: getPlusFiveTexture(),
+      transparent: true,
+      depthTest: false,
+    });
+    const sprite = new THREE.Sprite(spriteMat);
+    sprite.position.set(x, y + 0.7, 0.8);
+    sprite.scale.set(1.25, 0.75, 1);
+    this.fxGroup.add(sprite);
+    this.badges.push({ sprite, life: 0, maxLife: 0.78 });
+  }
+
   burst(x: number, y: number, color: string, count = 10): void {
     const mat = getPlasticMaterial(color, 0.22, 0.15, color, 0.2);
     const geo = new THREE.BoxGeometry(0.22, 0.22, 0.22);
@@ -219,7 +275,7 @@ export class RunnerScene {
       obj.position.set(ap.x + p.w / 2 + shake, ap.y + p.h / 2, 0);
     }
 
-    // Stud spin & hide collected
+    // Coin spin & gentle bob
     for (const stud of this.currentStretch.studs) {
       const mesh = this.studMeshes.get(stud.id);
       if (!mesh) continue;
@@ -227,7 +283,7 @@ export class RunnerScene {
         mesh.visible = false;
       } else {
         mesh.visible = true;
-        mesh.rotation.z = this.time * 2.8;
+        mesh.rotation.y = this.time * 2.6 + stud.x * 0.4;
         mesh.position.y = stud.y + Math.sin(this.time * 3.5 + stud.x) * 0.12;
       }
     }
@@ -274,7 +330,45 @@ export class RunnerScene {
       const targetCamY = Math.max(3.6, state.y + 3.0);
       this.camera.position.x += (targetCamX - this.camera.position.x) * Math.min(1, dt * 6);
       this.camera.position.y += (targetCamY - this.camera.position.y) * Math.min(1, dt * 4);
-      this.camera.lookAt(this.camera.position.x + 0.6, this.camera.position.y - 2.3, 0);
+      let sx = 0;
+      let sy = 0;
+      if (this.shakeTimer > 0) {
+        this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+        const mag = this.shakeIntensity * (this.shakeTimer / 0.22);
+        sx = (Math.random() - 0.5) * mag;
+        sy = (Math.random() - 0.5) * mag;
+      }
+      this.camera.lookAt(this.camera.position.x + 0.6 + sx, this.camera.position.y - 2.3 + sy, 0);
+    }
+
+    // Update stomp shockwave rings
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const sw = this.shockwaves[i];
+      sw.life += dt;
+      if (sw.life >= sw.maxLife) {
+        this.fxGroup.remove(sw.mesh);
+        (sw.mesh.material as THREE.Material).dispose();
+        this.shockwaves.splice(i, 1);
+        continue;
+      }
+      const k = sw.life / sw.maxLife;
+      const scale = 0.7 + k * 3.2;
+      sw.mesh.scale.set(scale, scale, 1);
+      (sw.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - k) * 0.9;
+    }
+
+    // Update floating +5 badges
+    for (let i = this.badges.length - 1; i >= 0; i--) {
+      const b = this.badges[i];
+      b.life += dt;
+      if (b.life >= b.maxLife) {
+        this.fxGroup.remove(b.sprite);
+        this.badges.splice(i, 1);
+        continue;
+      }
+      const k = b.life / b.maxLife;
+      b.sprite.position.y += 2.2 * dt * (1 - k * 0.45);
+      (b.sprite.material as THREE.SpriteMaterial).opacity = k < 0.7 ? 1 : (1 - k) / 0.3;
     }
 
     // Update particles

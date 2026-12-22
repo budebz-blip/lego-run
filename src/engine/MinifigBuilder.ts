@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getPartById } from '../core/catalog';
 import type { MinifigLoadout } from '../core/types';
 import { createMinifigFaceDecalTexture, createShirtTexture, getPlasticMaterial } from './BrickMaterials';
+import { createMaskedFaceDecalTexture } from './HeroTextures';
 
 export type MinifigPose = 'idle' | 'run' | 'jump' | 'pipe-in' | 'pipe-out' | 'cheer' | 'tilt';
 
@@ -39,6 +40,13 @@ const sharedFaceDecalGeo = new THREE.CylinderGeometry(
   (2 * Math.PI) / 3,
 );
 const sharedFaceDecalTex = createMinifigFaceDecalTexture();
+const maskedTexCache = new Map<string, THREE.CanvasTexture>();
+function getMaskTexture(style: string): THREE.CanvasTexture | null {
+  if (maskedTexCache.has(style)) return maskedTexCache.get(style)!;
+  const tex = createMaskedFaceDecalTexture(style);
+  if (tex) maskedTexCache.set(style, tex);
+  return tex;
+}
 
 const sharedNeckGeo = new THREE.CylinderGeometry(0.132, 0.136, 0.095, 24);
 const sharedHeadStudGeo = new THREE.CylinderGeometry(0.108, 0.112, 0.092, 24);
@@ -460,6 +468,127 @@ function buildHairOrHat(style: string, color: string): THREE.Group {
       g.add(gem);
     }
     g.add(band);
+  } else if (style === 'hardhat') {
+    const hatMat = getPlasticMaterial(color, 0.3, 0.02);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.245, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.56), hatMat);
+    dome.position.y = 0.11;
+    dome.castShadow = true;
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.44), hatMat);
+    ridge.position.y = 0.33;
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.31, 0.04, 24), hatMat);
+    brim.position.set(0, 0.125, 0.03);
+    brim.scale.set(0.95, 1, 1.12);
+    g.add(dome, ridge, brim);
+  } else if (style === 'firehat') {
+    const hatMat = getPlasticMaterial(color, 0.28, 0.04);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.25, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.56), hatMat);
+    dome.position.y = 0.11;
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.05, 24), hatMat);
+    brim.position.set(0, 0.11, -0.05);
+    brim.scale.set(0.94, 1, 1.24);
+    const shield = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.04), getPlasticMaterial('#e3000b', 0.26, 0.1));
+    shield.position.set(0, 0.24, 0.22);
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), getPlasticMaterial('#facc15', 0.2, 0.5));
+    dot.position.set(0, 0.24, 0.245);
+    g.add(dome, brim, shield, dot);
+  } else if (style === 'police') {
+    const capMat = getPlasticMaterial(color, 0.32, 0.05);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.285, 0.235, 0.15, 22), capMat);
+    crown.position.y = 0.20;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.242, 0.242, 0.06, 22), getPlasticMaterial('#0f172a'));
+    band.position.y = 0.135;
+    const visor = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.25, 0.26, 0.036, 20, 1, false, -Math.PI * 0.42, Math.PI * 0.84),
+      getPlasticMaterial('#0f172a', 0.22, 0.15),
+    );
+    visor.position.set(0, 0.11, 0.13);
+    visor.rotation.x = 0.12;
+    const badge = new THREE.Mesh(new THREE.OctahedronGeometry(0.052), getPlasticMaterial('#facc15', 0.18, 0.6));
+    badge.position.set(0, 0.21, 0.255);
+    g.add(crown, band, visor, badge);
+  } else if (style === 'knight') {
+    const steelMat = getPlasticMaterial(color, 0.22, 0.65);
+    const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.258, 0.262, 0.36, 22), steelMat);
+    shell.position.y = 0.07;
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.258, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), steelMat);
+    dome.position.y = 0.24;
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.15, 0.12), getPlasticMaterial('#64748b', 0.2, 0.6));
+    visor.position.set(0, 0.05, 0.22);
+    const slit = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.035, 0.04), getPlasticMaterial('#0f172a'));
+    slit.position.set(0, 0.06, 0.285);
+    // Red plume crest!
+    const plume = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.26, 8, 12), getPlasticMaterial('#e3000b', 0.4));
+    plume.position.set(0, 0.44, -0.04);
+    plume.rotation.x = 0.65;
+    g.add(shell, dome, visor, slit, plume);
+  } else if (style === 'trooper') {
+    // Classic rounded white trooper helmet with outer front-mounted visor/vent decal!
+    const whiteMat = getPlasticMaterial(color, 0.24, 0.04);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.258, 24, 18), whiteMat);
+    dome.position.set(0, 0.06, -0.01);
+    dome.scale.set(1.02, 0.98, 1.02);
+    const jaw = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.285, 0.18, 22), whiteMat);
+    jaw.position.set(0, -0.09, 0.01);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.268, 0.024, 8, 24), getPlasticMaterial('#0f172a'));
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = -0.175;
+    const tTex = getMaskTexture('trooper');
+    if (tTex) {
+      const helmetDecal = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.268, 0.268, 0.23, 28, 1, true, -Math.PI / 3, (2 * Math.PI) / 3),
+        new THREE.MeshPhysicalMaterial({
+          map: tTex,
+          transparent: true,
+          depthWrite: false,
+          roughness: 0.24,
+          clearcoat: 0.22,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+        }),
+      );
+      helmetDecal.position.set(0, 0.0, 0.012);
+      g.add(helmetDecal);
+    }
+    g.add(dome, jaw, rim);
+  } else if (style === 'spider') {
+    // Full red dome cap seamlessly blending into the webbed spider mask decal
+    const redMat = getPlasticMaterial(color, 0.34, 0.0);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.218, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), redMat);
+    dome.position.y = 0.095;
+    g.add(dome);
+  } else if (style === 'bat') {
+    // Iconic dark cowl with twin pointed ears!
+    const cowlMat = getPlasticMaterial(color, 0.32, 0.05);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.232, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), cowlMat);
+    dome.position.y = 0.07;
+    const earGeo = new THREE.ConeGeometry(0.055, 0.26, 6);
+    const earL = new THREE.Mesh(earGeo, cowlMat);
+    earL.position.set(-0.155, 0.31, 0.01);
+    earL.rotation.z = 0.08;
+    const earR = earL.clone();
+    earR.position.x = 0.155;
+    earR.rotation.z = -0.08;
+    const back = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.228, 0.225, 0.26, 22, 1, false, Math.PI * 0.55, Math.PI * 0.9),
+      cowlMat,
+    );
+    back.position.y = -0.01;
+    g.add(dome, earL, earR, back);
+  } else if (style === 'wolverine') {
+    // Iconic yellow cowl with bold sweeping curved black side fins!
+    const yellowMat = getPlasticMaterial(color, 0.32, 0.0);
+    const blackMat = getPlasticMaterial('#0f172a', 0.3, 0.04);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.225, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), yellowMat);
+    dome.position.y = 0.07;
+    g.add(dome);
+    for (const dir of [-1, 1]) {
+      const fin = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.38, 4), blackMat);
+      fin.position.set(dir * 0.23, 0.24, 0.04);
+      fin.rotation.z = dir * -0.58;
+      fin.rotation.x = 0.18;
+      fin.scale.set(0.65, 1, 1.35);
+      g.add(fin);
+    }
   }
   return g;
 }
@@ -525,6 +654,62 @@ function buildAccessory(style: string, color: string, target: 'head' | 'body' | 
     cape.rotation.x = 0.24;
     cape.castShadow = true;
     g.add(cape);
+  } else if (target === 'body' && style === 'batcape') {
+    // Scalloped dark bat cape!
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.22, 0.26);
+    shape.lineTo(0.22, 0.26);
+    shape.lineTo(0.46, -0.58);
+    shape.quadraticCurveTo(0.24, -0.44, 0.08, -0.60);
+    shape.quadraticCurveTo(0, -0.46, -0.08, -0.60);
+    shape.quadraticCurveTo(-0.24, -0.44, -0.46, -0.58);
+    shape.closePath();
+    const capeGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.025, bevelEnabled: false });
+    const cape = new THREE.Mesh(capeGeo, getPlasticMaterial(color, 0.65, 0.0));
+    cape.position.set(0, 0, -0.18);
+    cape.rotation.x = 0.24;
+    cape.castShadow = true;
+    g.add(cape);
+  } else if (target === 'arm' && style === 'wrench') {
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.44, 0.032), getPlasticMaterial(color, 0.26, 0.55));
+    shaft.position.set(0.145, -0.42, 0.28);
+    shaft.rotation.x = Math.PI / 2 - 0.35;
+    const head = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.028, 8, 12, Math.PI * 1.35), getPlasticMaterial(color, 0.26, 0.55));
+    head.position.set(0.145, -0.35, 0.48);
+    head.rotation.y = Math.PI / 2;
+    g.add(shaft, head);
+  } else if (target === 'arm' && style === 'hose') {
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.058, 0.46, 12), getPlasticMaterial('#94a3b8', 0.24, 0.55));
+    nozzle.position.set(0.145, -0.40, 0.32);
+    nozzle.rotation.x = Math.PI / 2 - 0.25;
+    const jet = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.34, 12), getPlasticMaterial('#38bdf8', 0.15, 0, '#0ea5e9', 0.45));
+    jet.position.set(0.145, -0.33, 0.62);
+    jet.rotation.x = Math.PI / 2 - 0.25;
+    g.add(nozzle, jet);
+  } else if (target === 'arm' && style === 'baton') {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.48, 10), getPlasticMaterial(color, 0.3, 0.2));
+    b.position.set(0.145, -0.40, 0.30);
+    b.rotation.x = Math.PI / 2 - 0.4;
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), getPlasticMaterial('#38bdf8', 0.2, 0.1, '#0ea5e9', 0.4));
+    tip.position.set(0.145, -0.31, 0.50);
+    g.add(b, tip);
+  } else if (target === 'arm' && style === 'sword') {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.68, 0.095), getPlasticMaterial(color, 0.18, 0.72));
+    blade.position.set(0.145, -0.26, 0.46);
+    blade.rotation.x = Math.PI / 2 - 0.9;
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.045, 0.075), getPlasticMaterial('#facc15', 0.22, 0.6));
+    guard.position.set(0.145, -0.40, 0.26);
+    guard.rotation.x = Math.PI / 2 - 0.9;
+    g.add(blade, guard);
+  } else if (target === 'arm' && style === 'claws') {
+    // Triple silver adamantium-style claws! (Mounted on right hand + mirrored left hand in setLoadout)
+    const clawMat = getPlasticMaterial(color, 0.14, 0.82);
+    for (const dx of [-0.042, 0, 0.042]) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.022, 0.38), clawMat);
+      blade.position.set(0.145 + dx, -0.44, 0.34);
+      blade.rotation.x = -0.18;
+      g.add(blade);
+    }
   } else if (target === 'body' && style === 'jetpack') {
     const hull = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.36, 0.16), mat);
     hull.position.set(0, 0.04, -0.22);
@@ -644,11 +829,12 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
     head.receiveShadow = true;
     headPivot.add(head);
 
-    // Crisp 1:1 undistorted transparent face decal wrapped onto the straight front cylinder wall
+    // Crisp 1:1 undistorted transparent face decal (or hero mask decal for spider/bat/wolverine/trooper!)
+    const maskTex = getMaskTexture(hairPart?.style ?? '');
     const faceDecal = new THREE.Mesh(
       sharedFaceDecalGeo,
       new THREE.MeshPhysicalMaterial({
-        map: sharedFaceDecalTex,
+        map: maskTex ?? sharedFaceDecalTex,
         transparent: true,
         depthWrite: false,
         roughness: 0.32,
@@ -715,6 +901,12 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
     rightArmPivot.add(buildMinifigArm(shirtMat, skinMat, 1));
     if (accPart) {
       rightArmPivot.add(buildAccessory(accPart.style, loadout.accessoryColor, 'arm'));
+      // Mirror Wolverine claws onto BOTH hands!
+      if (accPart.style === 'claws') {
+        const leftClaws = buildAccessory('claws', loadout.accessoryColor, 'arm');
+        leftClaws.scale.x = -1;
+        leftArmPivot.add(leftClaws);
+      }
     }
 
     // Authentic hips with center divider + crisp cylindrical hinge ridge & stepped feet
@@ -769,6 +961,15 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
         const foot = new THREE.Mesh(new THREE.BoxGeometry(0.292, 0.115, 0.375), pantsMat);
         foot.position.set(0, -0.442, 0.038);
         legPivot.add(upper, stripe, lower, foot);
+      } else if (legStyle === 'spider') {
+        const redBootMat = getPlasticMaterial('#e3000b', 0.36, 0.0);
+        const upper = new THREE.Mesh(new THREE.BoxGeometry(0.292, 0.24, 0.315), pantsMat);
+        upper.position.y = -0.12;
+        const lower = new THREE.Mesh(new THREE.BoxGeometry(0.294, 0.16, 0.318), redBootMat);
+        lower.position.y = -0.32;
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.294, 0.115, 0.38), redBootMat);
+        foot.position.set(0, -0.442, 0.04);
+        legPivot.add(upper, lower, foot);
       } else if (legStyle === 'armor') {
         const plateMat = getPlasticMaterial(loadout.pantsColor, 0.28, 0.45);
         const leg = new THREE.Mesh(new THREE.BoxGeometry(0.294, 0.38, 0.318), plateMat);

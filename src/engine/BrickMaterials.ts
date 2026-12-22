@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { createHeroShirtTexture } from './HeroTextures';
 
 const materialCache = new Map<string, THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial>();
 const sharedStudGeo = new THREE.CylinderGeometry(0.24, 0.25, 0.14, 16);
 const sharedCoinGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.12, 20);
+let sharedCoinFaceMat: THREE.MeshPhysicalMaterial | null = null;
+let sharedCoinEdgeMat: THREE.MeshPhysicalMaterial | null = null;
+let sharedPlusFiveTex: THREE.CanvasTexture | null = null;
 
 /** Attaches a soft studio PMREM environment for gentle satin ABS plastic shading (not mirror-shiny). */
 export function applyStudioEnvironment(
@@ -51,6 +55,138 @@ export function getCoinGeometry(): THREE.CylinderGeometry {
   return sharedCoinGeo;
 }
 
+/** Creates an engraved glossy gold coin with raised rim & embossed star relief on both faces. */
+export function createEngravedCoin(): THREE.Group {
+  if (!sharedCoinFaceMat || !sharedCoinEdgeMat) {
+    const faceCanvas = document.createElement('canvas');
+    faceCanvas.width = 256;
+    faceCanvas.height = 256;
+    const ctx = faceCanvas.getContext('2d')!;
+
+    const bumpCanvas = document.createElement('canvas');
+    bumpCanvas.width = 256;
+    bumpCanvas.height = 256;
+    const btx = bumpCanvas.getContext('2d')!;
+
+    // Rich radial gold face
+    const grad = ctx.createRadialGradient(110, 100, 16, 128, 128, 128);
+    grad.addColorStop(0, '#fef08a');
+    grad.addColorStop(0.7, '#facc15');
+    grad.addColorStop(1, '#ca8a04');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    btx.fillStyle = '#555555';
+    btx.fillRect(0, 0, 256, 256);
+
+    // Outer recessed coin ring
+    ctx.strokeStyle = '#a16207';
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.arc(128, 128, 104, 0, Math.PI * 2);
+    ctx.stroke();
+
+    btx.strokeStyle = '#ffffff';
+    btx.lineWidth = 18;
+    btx.beginPath();
+    btx.arc(128, 128, 108, 0, Math.PI * 2);
+    btx.stroke();
+
+    // Engraved crisp 5-point star + center stud highlight
+    const drawStar = (c: CanvasRenderingContext2D, rOut: number, rIn: number): void => {
+      c.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? rOut : rIn;
+        const a = (i * Math.PI) / 5 - Math.PI / 2;
+        const x = 128 + Math.cos(a) * r;
+        const y = 128 + Math.sin(a) * r;
+        if (i === 0) c.moveTo(x, y);
+        else c.lineTo(x, y);
+      }
+      c.closePath();
+    };
+
+    drawStar(ctx, 74, 34);
+    ctx.fillStyle = '#eab308';
+    ctx.fill();
+    ctx.strokeStyle = '#854d0e';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+
+    drawStar(btx, 74, 34);
+    btx.fillStyle = '#e5e5e5';
+    btx.fill();
+    btx.strokeStyle = '#111111';
+    btx.lineWidth = 10;
+    btx.stroke();
+
+    // Inner bright stud gleam
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath();
+    ctx.arc(128, 128, 14, 0, Math.PI * 2);
+    ctx.fill();
+
+    const map = new THREE.CanvasTexture(faceCanvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+
+    sharedCoinFaceMat = new THREE.MeshPhysicalMaterial({
+      map,
+      bumpMap,
+      bumpScale: 0.04,
+      roughness: 0.24,
+      metalness: 0.72,
+      clearcoat: 0.35,
+      emissive: '#d97706',
+      emissiveIntensity: 0.14,
+    });
+    sharedCoinEdgeMat = new THREE.MeshPhysicalMaterial({
+      color: '#eab308',
+      roughness: 0.28,
+      metalness: 0.78,
+      emissive: '#b45309',
+      emissiveIntensity: 0.12,
+    });
+  }
+
+  const group = new THREE.Group();
+  const disc = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.36, 0.36, 0.11, 24),
+    [sharedCoinEdgeMat, sharedCoinFaceMat, sharedCoinFaceMat],
+  );
+  disc.rotation.x = Math.PI / 2;
+  disc.castShadow = true;
+  group.add(disc);
+
+  // Raised golden rim torus around both edges for genuine sculpted silhouette
+  const rimGeo = new THREE.TorusGeometry(0.34, 0.032, 10, 24);
+  const rimFront = new THREE.Mesh(rimGeo, sharedCoinEdgeMat);
+  rimFront.position.z = 0.048;
+  const rimBack = new THREE.Mesh(rimGeo, sharedCoinEdgeMat);
+  rimBack.position.z = -0.048;
+  group.add(rimFront, rimBack);
+  return group;
+}
+
+export function getPlusFiveTexture(): THREE.CanvasTexture {
+  if (sharedPlusFiveTex) return sharedPlusFiveTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 160;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+  ctx.font = '900 68px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 12;
+  ctx.strokeStyle = '#78350f';
+  ctx.strokeText('+5', 80, 52);
+  ctx.fillStyle = '#fde047';
+  ctx.fillText('+5', 80, 52);
+  sharedPlusFiveTex = new THREE.CanvasTexture(canvas);
+  sharedPlusFiveTex.colorSpace = THREE.SRGBColorSpace;
+  return sharedPlusFiveTex;
+}
+
 export function createSkyTexture(topHex: string, bottomHex: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 2;
@@ -74,37 +210,139 @@ export function createBrickBlock(
   d: number,
   color: string,
   includeStuds = true,
+  kind: 'solid' | 'spring' | 'moving-x' | 'moving-y' | 'crumble' | 'pipe-base' = 'solid',
 ): THREE.Group {
   const group = new THREE.Group();
-  const mat = getPlasticMaterial(color, 0.22, 0.04);
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  body.castShadow = true;
-  body.receiveShadow = true;
-  group.add(body);
+  // Dark recessed mortar core so stacked bricks show real crisp seams!
+  const core = new THREE.Mesh(
+    new THREE.BoxGeometry(w - 0.05, h - 0.04, d - 0.05),
+    getPlasticMaterial('#1e293b', 0.85, 0.0),
+  );
+  core.receiveShadow = true;
+  group.add(core);
 
-  const trimMat = getPlasticMaterial(color, 0.15, 0.06);
-  const topPlate = new THREE.Mesh(new THREE.BoxGeometry(w - 0.04, 0.08, d - 0.04), trimMat);
-  topPlate.position.y = h / 2 - 0.02;
-  group.add(topPlate);
+  // Build platform surface out of MANY smaller staggered bricks via ONE InstancedMesh!
+  const baseColor = new THREE.Color(color);
+  const brickH = h / 2;
+  const brickW = 1.05;
+  const gap = 0.045;
+  const rows = 2;
+
+  const brickMatrices: THREE.Matrix4[] = [];
+  const brickColors: THREE.Color[] = [];
+  const dummy = new THREE.Object3D();
+
+  for (let r = 0; r < rows; r++) {
+    const offset = r % 2 === 1 ? brickW * 0.5 : 0;
+    let x = -w / 2;
+    let col = 0;
+    while (x < w / 2 - 0.01) {
+      const targetW = col === 0 && offset > 0 ? offset : brickW;
+      const bw = Math.min(targetW, w / 2 - x);
+      const centerX = x + bw / 2;
+      const centerY = -h / 2 + brickH * (r + 0.5);
+
+      // Front row & back row bricks for depth detail (leaving side plates clean!)
+      const usableW = Math.max(0.12, bw - gap);
+      const usableH = Math.max(0.12, brickH - gap);
+      dummy.position.set(centerX, centerY, 0);
+      dummy.scale.set(usableW, usableH, d);
+      dummy.updateMatrix();
+      brickMatrices.push(dummy.matrix.clone());
+
+      // Subtle per-brick color shade variation for rich hand-built LEGO feel
+      const shade = baseColor.clone();
+      const delta = ((r * 7 + col * 13) % 5 - 2) * 0.032;
+      shade.offsetHSL(0, kind === 'crumble' ? -0.1 : 0.02, delta);
+      brickColors.push(shade);
+
+      x += bw;
+      col++;
+    }
+  }
+
+  // White/matte base material multiplied by per-instance brick tint
+  const unitBrickGeo = new THREE.BoxGeometry(1, 1, 1);
+  const brickMat = getPlasticMaterial('#ffffff', kind === 'crumble' ? 0.65 : 0.36, 0.0);
+  const instBricks = new THREE.InstancedMesh(unitBrickGeo, brickMat, brickMatrices.length);
+  instBricks.castShadow = true;
+  instBricks.receiveShadow = true;
+  brickMatrices.forEach((m, i) => {
+    instBricks.setMatrixAt(i, m);
+    instBricks.setColorAt(i, brickColors[i]);
+  });
+  instBricks.instanceMatrix.needsUpdate = true;
+  if (instBricks.instanceColor) instBricks.instanceColor.needsUpdate = true;
+  group.add(instBricks);
+
+  // Subtle top cap plate & underside ledge lip for extra architectural detail
+  const trimColor = kind === 'pipe-base' ? '#facc15' : baseColor.clone().offsetHSL(0, 0, 0.06).getStyle();
+  const trimMat = getPlasticMaterial(trimColor, 0.32, 0.02);
+  const topLip = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.10, d + 0.06), trimMat);
+  topLip.position.y = h / 2 - 0.04;
+  topLip.castShadow = true;
+  topLip.receiveShadow = true;
+  group.add(topLip);
+
+  const bottomLip = new THREE.Mesh(
+    new THREE.BoxGeometry(w - 0.12, 0.09, d - 0.12),
+    getPlasticMaterial(baseColor.clone().offsetHSL(0, 0, -0.14).getStyle(), 0.45, 0.0),
+  );
+  bottomLip.position.y = -h / 2 - 0.03;
+  group.add(bottomLip);
+
+  // Accent details per special platform type
+  if (kind === 'moving-x' || kind === 'moving-y') {
+    const capMat = getPlasticMaterial('#f8fafc', 0.28, 0.4);
+    for (const sx of [-w / 2 - 0.04, w / 2 + 0.04]) {
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.14, h * 0.85, d + 0.1), capMat);
+      cap.position.set(sx, 0, 0);
+      group.add(cap);
+    }
+    const strip = new THREE.Mesh(
+      new THREE.BoxGeometry(w * 0.9, 0.12, d + 0.12),
+      getPlasticMaterial('#38bdf8', 0.2, 0.1, '#0ea5e9', 0.35),
+    );
+    strip.position.y = 0;
+    group.add(strip);
+  } else if (kind === 'pipe-base') {
+    // Checkered yellow/dark accent strip along front edge
+    const darkMat = getPlasticMaterial('#1e293b', 0.45, 0.05);
+    const count = Math.floor(w / 0.8);
+    for (let i = 0; i < count; i += 2) {
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.12, 0.08), darkMat);
+      dash.position.set(-w / 2 + (i + 0.6) * (w / count), h / 2 - 0.04, d / 2 + 0.05);
+      group.add(dash);
+    }
+  } else if (kind === 'crumble') {
+    // Diagonal dark fracture lines hinting this brick crumbles
+    const crackMat = getPlasticMaterial('#451a03', 0.9, 0.0);
+    for (const cx of [-w * 0.25, 0, w * 0.25]) {
+      const crack = new THREE.Mesh(new THREE.BoxGeometry(0.08, h * 0.65, d + 0.05), crackMat);
+      crack.position.set(cx, 0, 0);
+      crack.rotation.z = cx === 0 ? 0.3 : -0.25;
+      group.add(crack);
+    }
+  }
 
   if (includeStuds) {
-    const cols = Math.max(1, Math.floor(w / 0.85));
-    const rows = Math.max(1, Math.floor(d / 0.85));
-    const total = cols * rows;
+    const cols = Math.max(1, Math.floor(w / 0.82));
+    const zRows = Math.max(1, Math.floor(d / 0.85));
+    const total = cols * zRows;
     const studs = new THREE.InstancedMesh(sharedStudGeo, trimMat, total);
     studs.receiveShadow = true;
-    const dummy = new THREE.Object3D();
     let idx = 0;
     const spacingX = w / cols;
-    const spacingZ = d / rows;
+    const spacingZ = d / zRows;
     for (let cx = 0; cx < cols; cx++) {
-      for (let rz = 0; rz < rows; rz++) {
+      for (let rz = 0; rz < zRows; rz++) {
         dummy.position.set(
           -w / 2 + spacingX * (cx + 0.5),
-          h / 2 + 0.07,
+          h / 2 + 0.06,
           -d / 2 + spacingZ * (rz + 0.5),
         );
+        dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         studs.setMatrixAt(idx++, dummy.matrix);
       }
@@ -237,6 +475,9 @@ export function createShirtTexture(
   baseColor: string,
   side: 'front' | 'back' = 'front',
 ): THREE.CanvasTexture {
+  const heroTex = createHeroShirtTexture(style, baseColor, side);
+  if (heroTex) return heroTex;
+
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;

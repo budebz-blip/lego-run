@@ -43,7 +43,7 @@ let levelUsedWordIds: string[] = [];
 let heartsRemaining: number = PHYSICS_CONSTANTS.maxHearts;
 let transitioning = false;
 let pipeDiveTimer = 0;
-let activeStudioTab: PartCategory = 'hair';
+let activeStudioTab: PartCategory | 'presets' = 'presets';
 
 // Touch / keyboard jump input
 let jumpHeld = false;
@@ -81,11 +81,10 @@ function showTitle(): void {
     <div class="title-screen">
       <div class="title-card">
         <h1 class="game-logo">Brique <span>Lecture</span></h1>
-        <p class="title-sub">Cours, saute et assemble les mots !</p>
-        <div class="title-actions">
-          <button class="brick-btn green pulse" id="btn-play">▶ Jouer</button>
-          <button class="brick-btn yellow" id="btn-studio">🎨 Personnage</button>
-          <button class="brick-btn blue" id="btn-fs" style="padding:10px 14px;" title="Plein écran">⛶</button>
+        <div class="title-actions" style="margin-top:12px;">
+          <button class="brick-btn green pulse" id="btn-play" style="font-size:28px;padding:12px 32px;" aria-label="Play">▶</button>
+          <button class="brick-btn yellow" id="btn-studio" style="font-size:26px;padding:12px 20px;" aria-label="Studio">🎨</button>
+          <button class="brick-btn blue" id="btn-fs" style="font-size:22px;padding:12px 16px;" aria-label="Fullscreen">⛶</button>
         </div>
       </div>
     </div>
@@ -129,6 +128,11 @@ function showStudio(): void {
       onEquip: (partId) => {
         const next = equipPart(save, partId);
         saveState(next);
+        scenes.setLoadout(save.loadout);
+        rerender();
+      },
+      onApplyPreset: (presetLoadout) => {
+        saveState({ ...save, loadout: { ...presetLoadout } });
         scenes.setLoadout(save.loadout);
         rerender();
       },
@@ -341,10 +345,11 @@ function loop(ts: number): void {
         } else if (ev.type === 'slime-bop') {
           levelEarnedStuds += ev.value;
           saveState({ ...save, studs: save.studs + ev.value });
-          scenes.runnerScene.burst(ev.x, ev.y, '#a855f7', 12);
+          scenes.runnerScene.stompEffect(ev.x, ev.y, '#a855f7');
         } else if (ev.type === 'hurt') {
           heartsRemaining = ev.heartsLeft;
-          scenes.runnerScene.burst(runnerState.x, runnerState.y + 0.8, '#ef4444', 10);
+          scenes.runnerScene.burst(runnerState.x, runnerState.y + 0.8, '#ef4444', 12);
+          scenes.runnerScene.shake(0.35, 0.25);
         } else if (ev.type === 'game-over') {
           showGameOver();
         } else if (ev.type === 'enter-pipe') {

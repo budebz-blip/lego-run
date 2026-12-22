@@ -4,10 +4,7 @@ export function initRotatePrompt(): void {
 
   el.innerHTML = `
     <div class="rotate-phone-icon">↻</div>
-    <h2 style="margin:0;font-size:26px;">Tourne ton téléphone !</h2>
-    <p style="margin:0;font-size:15px;opacity:0.88;max-width:260px;">
-      Brique Lecture se joue en mode paysage pour mieux voir les sauts et les mots.
-    </p>
+    <div style="font-size:40px;" aria-hidden="true">↔️</div>
   `;
 
   const update = (): void => {

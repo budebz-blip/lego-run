@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { MINIFIG_CATALOG, STARTER_LOADOUT } from '../core/catalog';
+import { HERO_PRESETS, MINIFIG_CATALOG, STARTER_LOADOUT } from '../core/catalog';
 import { getSilentHintMode, getSyllableTintEnabled, WORLD_THEMES } from '../core/curriculum';
 import { ALL_LEVELS, getLevel } from '../core/levelGenerator';
 import { createRunnerState, getPlatformPositionAt } from '../core/physics';
@@ -19,8 +19,8 @@ import {
   createBrickBlock,
   createBrickPipe,
   createCheckeredFlag,
+  createEngravedCoin,
   createSkyTexture,
-  getCoinGeometry,
   getPlasticMaterial,
 } from '../engine/BrickMaterials';
 import { createMinifig, type MinifigPose } from '../engine/MinifigBuilder';
@@ -37,6 +37,7 @@ type Selection =
   | { kind: 'words-world'; world: WorldId }
   | { kind: 'word'; wordId: string }
   | { kind: 'part'; partId: string }
+  | { kind: 'preset'; presetId: string }
   | { kind: 'room'; world: WorldId }
   | { kind: 'props' }
   | { kind: 'level'; levelId: string; stretchIndex: 0 | 1 | 2 }
@@ -110,6 +111,8 @@ function selKey(s: Selection): string {
       return `words-world:${s.world}`;
     case 'part':
       return `part:${s.partId}`;
+    case 'preset':
+      return `preset:${s.presetId}`;
     case 'room':
       return `room:${s.world}`;
     case 'props':
@@ -196,6 +199,22 @@ function renderTree(): void {
   }
   wordsGroup.appendChild(wordsCh);
   assetsChildren.appendChild(wordsGroup);
+
+  // Full iconic character presets (8 complete looks!)
+  const presetsGroup = document.createElement('div');
+  presetsGroup.className = 'tree-group';
+  presetsGroup.appendChild(makeToggle('grp-presets', 'Looks Complets (8)', HERO_PRESETS.length));
+  const presetsCh = document.createElement('div');
+  presetsCh.className = `tree-children${!filterText && collapsed.has('grp-presets') ? ' collapsed' : ''}`;
+  for (const preset of HERO_PRESETS) {
+    if (matches(preset.name) || matches(preset.id) || matches('look hero')) {
+      presetsCh.appendChild(
+        makeLeaf(`${preset.icon} ${preset.name}`, { kind: 'preset', presetId: preset.id }, preset.accent),
+      );
+    }
+  }
+  presetsGroup.appendChild(presetsCh);
+  assetsChildren.appendChild(presetsGroup);
 
   // Minifig 3D parts group
   const partsGroup = document.createElement('div');
@@ -635,11 +654,7 @@ function renderPropsShowcase(): void {
       spring.position.set(-1.6, 0, 0);
       group.add(spring);
 
-      const coin = new THREE.Mesh(
-        getCoinGeometry(),
-        getPlasticMaterial('#facc15', 0.16, 0.55, '#f59e0b', 0.2),
-      );
-      coin.rotation.x = Math.PI / 2;
+      const coin = createEngravedCoin();
       coin.position.set(-1.6, 2.2, 0);
       group.add(coin);
 
@@ -672,7 +687,7 @@ function renderPropsShowcase(): void {
         render(dt) {
           t += dt;
           group.rotation.y += (yaw - group.rotation.y) * Math.min(1, dt * 8);
-          coin.rotation.z = t * 3;
+          coin.rotation.y = t * 2.6;
           slime.scale.y = 1 + Math.sin(t * 7) * 0.08;
           renderer.render(scene, cam);
         },
@@ -1002,6 +1017,81 @@ function renderLevelInspector(levelId: string, stretchIndex: 0 | 1 | 2): void {
   };
 }
 
+function renderPresetInspector(presetId: string): void {
+  const preset = HERO_PRESETS.find((p) => p.id === presetId) ?? HERO_PRESETS[0];
+  let currentPose: MinifigPose = 'idle';
+  const poses: MinifigPose[] = ['idle', 'run', 'jump', 'cheer', 'tilt', 'pipe-in'];
+
+  mainEl.innerHTML = `
+    <div class="dev-header">
+      <div>
+        <h1>${preset.icon} ${escapeHtml(preset.name)}</h1>
+        <p>Look complet — coiffure: <code>${preset.loadout.hairId}</code> · haut: <code>${preset.loadout.shirtId}</code> · pantalon: <code>${preset.loadout.pantsId}</code> · acc: <code>${preset.loadout.accessoryId}</code></p>
+      </div>
+      <div class="dev-toolbar">
+        ${poses.map((p) => `<button class="dev-btn${p === currentPose ? ' active' : ''}" data-pose="${p}">${p}</button>`).join('')}
+      </div>
+    </div>
+    <div class="dev-card" id="preset-stage"></div>
+  `;
+
+  const minifig = createMinifig(preset.loadout);
+  minifig.group.scale.setScalar(1.65);
+
+  mainEl.querySelectorAll<HTMLButtonElement>('[data-pose]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      currentPose = btn.dataset.pose as MinifigPose;
+      minifig.setPose(currentPose);
+      mainEl.querySelectorAll('[data-pose]').forEach((b) => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  mount3DRenderer(
+    mainEl.querySelector('#preset-stage')!,
+    (renderer, w, h) => {
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#0b0c18');
+      applyStudioEnvironment(renderer, scene);
+      const cam = new THREE.PerspectiveCamera(34, w / h, 0.1, 30);
+      cam.position.set(0, 1.5, 5.2);
+      cam.lookAt(0, 1.32, 0);
+
+      scene.add(new THREE.HemisphereLight('#ffffff', '#334155', 0.95));
+      const key = new THREE.DirectionalLight('#fffaf0', 1.25);
+      key.position.set(3.5, 6.5, 6.0);
+      scene.add(key);
+      const rim = new THREE.DirectionalLight('#93c5fd', 0.45);
+      rim.position.set(-4, 3, -3);
+      scene.add(rim);
+
+      const pedestal = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.3, 1.45, 0.22, 28),
+        getPlasticMaterial('#1e293b', 0.6, 0.05),
+      );
+      pedestal.position.y = -0.11;
+      scene.add(pedestal);
+      scene.add(minifig.group);
+
+      let yaw = 0.0;
+      return {
+        render(dt) {
+          minifig.group.rotation.y += (yaw - minifig.group.rotation.y) * Math.min(1, dt * 10);
+          minifig.update(dt);
+          renderer.render(scene, cam);
+        },
+        onDrag(dx) {
+          yaw += dx * 0.015;
+        },
+        onResize(nw, nh) {
+          cam.aspect = nw / nh;
+          cam.updateProjectionMatrix();
+        },
+      };
+    },
+    'Glisse pour tourner le personnage 3D',
+  );
+}
+
 function renderMain(): void {
   stopActive3D();
 
@@ -1023,6 +1113,8 @@ function renderMain(): void {
     if (entry) renderWordDetail(entry);
   } else if (current.kind === 'part') {
     renderPartInspector(current.partId);
+  } else if (current.kind === 'preset') {
+    renderPresetInspector(current.presetId);
   } else if (current.kind === 'room') {
     renderRoomInspector(current.world);
   } else if (current.kind === 'props') {
