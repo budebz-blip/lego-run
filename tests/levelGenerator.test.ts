@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { ALL_LEVELS, getLevel } from '../src/core/levelGenerator';
+import { MAX_SAFE_GAP } from '../src/core/physics';
+
+describe('levelGenerator', () => {
+  it('generates 6 worlds × 3 levels = 18 unique levels', () => {
+    expect(ALL_LEVELS.length).toBe(18);
+    const ids = new Set(ALL_LEVELS.map((l) => l.id));
+    expect(ids.size).toBe(18);
+    expect(getLevel('w1-l1').world).toBe(1);
+    expect(getLevel('w6-l3').world).toBe(6);
+  });
+
+  it('gives every level 3 stretches (pipe, pipe, flag) and 3 puzzle types', () => {
+    for (const lvl of ALL_LEVELS) {
+      expect(lvl.stretches.length).toBe(3);
+      expect(lvl.stretches[0].endType).toBe('pipe');
+      expect(lvl.stretches[1].endType).toBe('pipe');
+      expect(lvl.stretches[2].endType).toBe('flag');
+      expect(lvl.puzzleTypes.length).toBe(3);
+      expect(lvl.puzzleTypes[0]).not.toBe(lvl.puzzleTypes[1]);
+      expect(lvl.puzzleTypes[1]).not.toBe(lvl.puzzleTypes[2]);
+    }
+  });
+
+  it('keeps every horizontal jump gap comfortably reachable', () => {
+    for (const lvl of ALL_LEVELS) {
+      for (const s of lvl.stretches) {
+        const sorted = [...s.platforms].sort((a, b) => a.x - b.x);
+        for (let i = 1; i < sorted.length; i++) {
+          const prev = sorted[i - 1];
+          const curr = sorted[i];
+          const gap = curr.x - (prev.x + prev.w);
+          if (gap > 0) {
+            expect(
+              gap,
+              `Gap ${gap.toFixed(2)} in ${lvl.id} stretch ${s.index} exceeds safe max ${MAX_SAFE_GAP}`,
+            ).toBeLessThanOrEqual(MAX_SAFE_GAP);
+          }
+        }
+      }
+    }
+  });
+});

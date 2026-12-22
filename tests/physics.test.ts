@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import { createRunnerState, PHYSICS_CONSTANTS, stepRunner } from '../src/core/physics';
+import type { RunnerStretch } from '../src/core/types';
+
+function makeStretch(overrides: Partial<RunnerStretch> = {}): RunnerStretch {
+  return {
+    index: 0,
+    world: 1,
+    spawnX: 0,
+    spawnY: 1,
+    platforms: [
+      { id: 'p0', x: -2, y: 0, w: 30, h: 1, kind: 'solid', colorIndex: 0 },
+    ],
+    studs: [],
+    slimes: [],
+    endType: 'pipe',
+    endX: 25,
+    endY: 1,
+    hasIntroPipe: false,
+    ...overrides,
+  };
+}
+
+describe('physics', () => {
+  it('auto-runs forward deterministically', () => {
+    const stretch = makeStretch();
+    const state = createRunnerState(stretch);
+    const startX = state.x;
+    for (let i = 0; i < 60; i++) {
+      stepRunner(state, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    }
+    expect(state.x).toBeGreaterThan(startX + PHYSICS_CONSTANTS.runSpeed * 0.85);
+  });
+
+  it('supports variable jump height and coyote time', () => {
+    const stretch = makeStretch({
+      platforms: [
+        { id: 'p0', x: -2, y: 0, w: 6, h: 1, kind: 'solid', colorIndex: 0 },
+        { id: 'p1', x: 7, y: 0, w: 12, h: 1, kind: 'solid', colorIndex: 0 },
+      ],
+    });
+    const high = createRunnerState(stretch);
+    const low = createRunnerState(stretch);
+
+    stepRunner(high, stretch, 1 / 60, { jumpHeld: true, jumpJustPressed: true });
+    stepRunner(low, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: true });
+    for (let i = 0; i < 20; i++) {
+      stepRunner(high, stretch, 1 / 60, { jumpHeld: true, jumpJustPressed: false });
+      stepRunner(low, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    }
+    expect(high.y).toBeGreaterThan(low.y + 0.5);
+
+    // Coyote time: walk just off the ledge and jump within 0.09s
+    const cState = createRunnerState(stretch);
+    cState.x = 4.2;
+    cState.y = 1;
+    cState.grounded = false;
+    cState.coyoteTimer = 0.08;
+    const evs = stepRunner(cState, stretch, 1 / 60, { jumpHeld: true, jumpJustPressed: true });
+    expect(evs.some((e) => e.type === 'jump')).toBe(true);
+    expect(cState.vy).toBeGreaterThan(0);
+
+    // Expired coyote time rejects mid-air jump
+    const expired = createRunnerState(stretch);
+    expired.x = 4.2;
+    expired.y = 1;
+    expired.grounded = false;
+    expired.coyoteTimer = 0;
+    const evs2 = stepRunner(expired, stretch, 1 / 60, { jumpHeld: true, jumpJustPressed: true });
+    expect(evs2.some((e) => e.type === 'jump')).toBe(false);
+  });
+
+  it('triggers spring bounce on spring platforms', () => {
+    const stretch = makeStretch({
+      platforms: [
+        { id: 'sp', x: -2, y: 0, w: 12, h: 1, kind: 'spring', colorIndex: 3 },
+      ],
+    });
+    const state = createRunnerState(stretch);
+    const evs = stepRunner(state, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    expect(evs.some((e) => e.type === 'spring')).toBe(true);
+    expect(state.vy).toBeGreaterThan(PHYSICS_CONSTANTS.jumpVelocity);
+  });
+
+  it('distinguishes slime top-bop from side-hit heart loss', () => {
+    const stretch = makeStretch({
+      slimes: [{ id: 's1', x: 1, y: 1, minX: 0, maxX: 5, speed: 0, dir: 1 }],
+    });
+    // Top bop
+    const bopState = createRunnerState(stretch);
+    bopState.x = 1;
+    bopState.y = 1.65;
+    bopState.vy = -5;
+    bopState.grounded = false;
+    const bopEvs = stepRunner(bopState, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    expect(bopEvs.some((e) => e.type === 'slime-bop')).toBe(true);
+    expect(bopState.hearts).toBe(3);
+    expect(bopState.runStuds).toBe(5);
+
+    // Side hit
+    const hitState = createRunnerState(stretch);
+    hitState.x = 0.7;
+    hitState.y = 1;
+    hitState.vy = 0;
+    hitState.grounded = true;
+    const hitEvs = stepRunner(hitState, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    expect(hitEvs.some((e) => e.type === 'hurt')).toBe(true);
+    expect(hitState.hearts).toBe(2);
+    expect(hitState.invulnTimer).toBeGreaterThan(0);
+  });
+
+  it('handles 3-heart arcade gap falls and preserves collected run studs', () => {
+    const stretch = makeStretch({
+      platforms: [{ id: 'p0', x: -2, y: 0, w: 4, h: 1, kind: 'solid', colorIndex: 0 }],
+    });
+    const state = createRunnerState(stretch, 1);
+    state.runStuds = 12;
+    state.y = -8;
+    const evs = stepRunner(state, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    expect(evs.some((e) => e.type === 'hurt')).toBe(true);
+    expect(evs.some((e) => e.type === 'game-over')).toBe(true);
+    expect(state.hearts).toBe(0);
+    expect(state.gameOver).toBe(true);
+    expect(state.runStuds).toBe(12);
+  });
+
+  it('emits enter-pipe at pipe stretch end and level-finish at flag end', () => {
+    const pipeStretch = makeStretch({ endType: 'pipe', endX: 2 });
+    const pState = createRunnerState(pipeStretch);
+    pState.x = 1.9;
+    const evs = stepRunner(pState, pipeStretch, 1 / 30, { jumpHeld: false, jumpJustPressed: false });
+    expect(evs.some((e) => e.type === 'enter-pipe')).toBe(true);
+
+    const flagStretch = makeStretch({ endType: 'flag', endX: 2 });
+    const fState = createRunnerState(flagStretch);
+    fState.x = 1.9;
+    const evs2 = stepRunner(fState, flagStretch, 1 / 30, { jumpHeld: false, jumpJustPressed: false });
+    expect(evs2.some((e) => e.type === 'level-finish')).toBe(true);
+  });
+});
