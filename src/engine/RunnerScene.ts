@@ -183,9 +183,9 @@ export class RunnerScene {
       this.worldGroup.add(introPipe);
     }
 
-    // Grounded crystalline cavern backdrops
-    const groundFloorY = -8;
-    const caveCeilingTopY = 18;
+    // Grounded crystalline cavern backdrops (deep enough to extend well past portrait/landscape screen edges)
+    const groundFloorY = -22;
+    const caveCeilingTopY = 26;
     const caveTex = getCaveBackdropTexture();
     if (isFullCave) {
       const spanMinX = -12;
