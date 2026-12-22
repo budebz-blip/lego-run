@@ -425,11 +425,22 @@ window.addEventListener('pointerup', (e) => {
     const wasDrag = mapDragged;
     mapPointerDown = false;
     if (!wasDrag && !transitioning) {
-      const hitWorld = scenes.worldMapScene.pickWorldAt(
-        e.clientX,
-        e.clientY,
-        canvas.getBoundingClientRect(),
-      );
+      const rect = canvas.getBoundingClientRect();
+      const hitLevel = scenes.worldMapScene.pickLevelAt(e.clientX, e.clientY, rect);
+      if (hitLevel) {
+        const isLevelUnlocked = save.unlockedLevelIds.includes(hitLevel.levelId);
+        if (isLevelUnlocked) {
+          if (scenes.worldMapScene.getSelectedWorld() === hitLevel.world && !scenes.worldMapScene.isTraveling()) {
+            enterLevelWithTransition(hitLevel.levelId);
+          } else {
+            const result = scenes.worldMapScene.interactWorld(hitLevel.world);
+            if (result === 'moving') refreshMapHud();
+            else if (result === 'enter') enterLevelWithTransition(hitLevel.levelId);
+          }
+          return;
+        }
+      }
+      const hitWorld = scenes.worldMapScene.pickWorldAt(e.clientX, e.clientY, rect);
       if (hitWorld) {
         const result = scenes.worldMapScene.interactWorld(hitWorld);
         if (result === 'enter') {

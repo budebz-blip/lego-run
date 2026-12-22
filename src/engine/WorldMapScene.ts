@@ -4,32 +4,64 @@ import type { MinifigLoadout, SaveState, WorldId } from '../core/types';
 import { createBrickBlock, createSkyTexture, getPlasticMaterial } from './BrickMaterials';
 import { createMinifig, type MinifigController } from './MinifigBuilder';
 
-interface IslandLayout {
+interface IslandBase {
   world: WorldId;
-  pos: THREE.Vector3;
+  y: number;
   radius: number;
   baseColor: string;
   topColor: string;
 }
 
-const ISLANDS: IslandLayout[] = [
-  { world: 1, pos: new THREE.Vector3(-8.4, 0, 4.4), radius: 2.95, baseColor: '#92400e', topColor: '#22c55e' },
-  { world: 2, pos: new THREE.Vector3(0.0, 0, 4.6), radius: 2.9, baseColor: '#ca8a04', topColor: '#fde047' },
-  { world: 3, pos: new THREE.Vector3(8.4, 0.2, 4.2), radius: 2.95, baseColor: '#78350f', topColor: '#15803d' },
-  { world: 4, pos: new THREE.Vector3(8.2, 0.9, -4.4), radius: 2.9, baseColor: '#cbd5e1', topColor: '#f8fafc' },
-  { world: 5, pos: new THREE.Vector3(0.0, 0.3, -4.6), radius: 2.95, baseColor: '#292524', topColor: '#44403c' },
-  { world: 6, pos: new THREE.Vector3(-8.2, 0.7, -4.2), radius: 3.15, baseColor: '#475569', topColor: '#64748b' },
+const ISLAND_BASE: IslandBase[] = [
+  { world: 1, y: 0.0, radius: 2.75, baseColor: '#92400e', topColor: '#22c55e' },
+  { world: 2, y: 0.0, radius: 2.75, baseColor: '#ca8a04', topColor: '#fde047' },
+  { world: 3, y: 0.15, radius: 2.75, baseColor: '#78350f', topColor: '#15803d' },
+  { world: 4, y: 0.65, radius: 2.75, baseColor: '#cbd5e1', topColor: '#f8fafc' },
+  { world: 5, y: 0.25, radius: 2.75, baseColor: '#292524', topColor: '#44403c' },
+  { world: 6, y: 0.5, radius: 2.9, baseColor: '#475569', topColor: '#64748b' },
 ];
+
+// Portrait (2 cols × 3 rows S-curve climbing up a phone screen)
+const PORTRAIT_COORDS: Record<WorldId, [number, number]> = {
+  1: [-3.9, 6.9],
+  2: [3.9, 6.9],
+  3: [3.9, 0.0],
+  4: [-3.9, 0.0],
+  5: [-3.9, -6.9],
+  6: [3.9, -6.9],
+};
+
+// Landscape (3 cols × 2 rows S-curve across desktop/tablet/landscape phone)
+const LANDSCAPE_COORDS: Record<WorldId, [number, number]> = {
+  1: [-7.2, 4.1],
+  2: [0.0, 4.3],
+  3: [7.2, 3.9],
+  4: [7.2, -4.1],
+  5: [0.0, -4.3],
+  6: [-7.2, -3.9],
+};
+
+interface SubLevelVisual {
+  levelId: string;
+  levelNumber: number;
+  padMesh: THREE.Mesh;
+  ringMesh: THREE.Mesh;
+  badgeSprite: THREE.Sprite;
+  hitMesh: THREE.Mesh;
+  lastBadgeKey: string;
+  isNext: boolean;
+}
 
 interface IslandVisual {
   world: WorldId;
   baseY: number;
+  dotLocal: THREE.Vector3;
   dotCenter: THREE.Vector3;
   dotMesh: THREE.Mesh;
   ringMesh: THREE.Mesh;
   hitMesh: THREE.Mesh;
   lockGroup: THREE.Group;
-  starMeshes: THREE.Mesh[];
+  subLevels: SubLevelVisual[];
   islandGroup: THREE.Group;
   badgeSprite: THREE.Sprite;
   wobbleTimer: number;
@@ -37,8 +69,9 @@ interface IslandVisual {
 
 export class WorldMapScene {
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 140);
+  readonly camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 160);
   private readonly worldGroup = new THREE.Group();
+  private readonly bridgesGroup = new THREE.Group();
   private readonly minifig: MinifigController;
   private readonly islands = new Map<WorldId, IslandVisual>();
   private readonly bridgeMeshes: { from: WorldId; to: WorldId; meshes: THREE.Mesh[] }[] = [];
@@ -49,6 +82,7 @@ export class WorldMapScene {
   private readonly oceanDummy = new THREE.Object3D();
   private readonly raycaster = new THREE.Raycaster();
 
+  private isPortraitLayout = false;
   private unlockedWorlds = new Set<WorldId>([1]);
   private currentWorld: WorldId = 1;
   private travelQueue: WorldId[] = [];
@@ -59,9 +93,7 @@ export class WorldMapScene {
     t: number;
   } | null = null;
   private enteringTimer = 0;
-  private camFocus = new THREE.Vector3(-12, 0, 1);
-  private manualPanX = 0;
-  private manualPanZ = 0;
+  private camFocus = new THREE.Vector3(0, 0.2, 0.4);
   private time = 0;
   private onArriveCb: ((world: WorldId) => void) | null = null;
 
@@ -85,6 +117,7 @@ export class WorldMapScene {
     this.scene.add(sun);
 
     this.scene.add(this.worldGroup);
+    this.worldGroup.add(this.bridgesGroup);
     this.buildOcean();
     this.buildIslandsAndBridges();
 
@@ -162,6 +195,32 @@ export class WorldMapScene {
     sprite.scale.set(1.55, 1.55, 1);
     sprite.renderOrder = 20;
     return sprite;
+  }
+
+  private createSubLevelBadgeTexture(label: string, bg: string, fg = '#ffffff'): THREE.CanvasTexture {
+    const size = 96;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2, 38, 0, Math.PI * 2);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+
+    ctx.font = '900 46px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = fg;
+    ctx.fillText(label, size / 2, size / 2 + 2);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   private buildIslandProps(world: WorldId, g: THREE.Group, topY: number): void {
@@ -320,24 +379,31 @@ export class WorldMapScene {
 
   private buildIslandsAndBridges(): void {
     const foamMat = new THREE.MeshBasicMaterial({ color: '#e0f2fe', transparent: true, opacity: 0.7 });
+    const pebbleGeo = new THREE.CylinderGeometry(0.14, 0.16, 0.08, 8);
+    const pebbleMat = getPlasticMaterial('#fde68a', 0.4, 0.05);
+    const subPadGeo = new THREE.CylinderGeometry(0.46, 0.52, 0.18, 18);
+    const subRingGeo = new THREE.TorusGeometry(0.56, 0.06, 8, 22);
+    const subHitGeo = new THREE.CylinderGeometry(0.7, 0.7, 1.5, 10);
+    const subHitMat = new THREE.MeshBasicMaterial({ visible: false });
 
-    for (const cfg of ISLANDS) {
+    for (const cfg of ISLAND_BASE) {
       const ig = new THREE.Group();
-      ig.position.copy(cfg.pos);
+      const [initX, initZ] = LANDSCAPE_COORDS[cfg.world];
+      ig.position.set(initX, cfg.y, initZ);
 
       // Gentle sea foam halo ring around island waterline
-      const foam = new THREE.Mesh(new THREE.RingGeometry(cfg.radius + 0.1, cfg.radius + 0.42, 28), foamMat);
+      const foam = new THREE.Mesh(new THREE.RingGeometry(cfg.radius + 0.1, cfg.radius + 0.4, 28), foamMat);
       foam.rotation.x = -Math.PI / 2;
-      foam.position.y = -0.52 - cfg.pos.y;
+      foam.position.y = -0.52 - cfg.y;
       ig.add(foam);
       this.foamRings.push(foam);
 
       // Chunky brick-layered circular/octagonal island base
       const lowerBase = new THREE.Mesh(
-        new THREE.CylinderGeometry(cfg.radius, cfg.radius + 0.35, 0.9 + cfg.pos.y, 12),
+        new THREE.CylinderGeometry(cfg.radius, cfg.radius + 0.32, 0.9 + cfg.y, 12),
         getPlasticMaterial(cfg.baseColor, 0.46, 0.0),
       );
-      lowerBase.position.y = -0.45 - cfg.pos.y / 2;
+      lowerBase.position.y = -0.45 - cfg.y / 2;
       lowerBase.receiveShadow = true;
       lowerBase.castShadow = true;
       ig.add(lowerBase);
@@ -354,10 +420,10 @@ export class WorldMapScene {
       const topY = 0.42;
       this.buildIslandProps(cfg.world, ig, topY);
 
-      // Prominent Mario-style World Node Dot pad right in front-center of the island!
-      const dotLocal = new THREE.Vector3(0, topY + 0.08, 0.92);
+      // Central anchor dot where the minifig stands on this island
+      const dotLocal = new THREE.Vector3(0, topY + 0.08, 0.55);
       const dotMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.95, 1.04, 0.2, 26),
+        new THREE.CylinderGeometry(0.68, 0.74, 0.16, 22),
         getPlasticMaterial('#22c55e', 0.25, 0.12),
       );
       dotMesh.position.copy(dotLocal);
@@ -366,24 +432,74 @@ export class WorldMapScene {
       ig.add(dotMesh);
 
       const ringMesh = new THREE.Mesh(
-        new THREE.TorusGeometry(1.12, 0.09, 10, 28),
+        new THREE.TorusGeometry(0.84, 0.075, 10, 24),
         getPlasticMaterial('#fde047', 0.18, 0.35, '#facc15', 0.45),
       );
       ringMesh.rotation.x = Math.PI / 2;
-      ringMesh.position.set(dotLocal.x, dotLocal.y + 0.05, dotLocal.z);
+      ringMesh.position.set(dotLocal.x, dotLocal.y + 0.04, dotLocal.z);
       ig.add(ringMesh);
 
-      // 3 tiny star pips orbiting above the node showing 0..3 levels completed!
-      const starMeshes: THREE.Mesh[] = [];
-      for (let i = 0; i < 3; i++) {
-        const star = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.22),
-          getPlasticMaterial('#facc15', 0.18, 0.55, '#f59e0b', 0.25),
-        );
-        star.position.set((i - 1) * 0.62, topY + 0.65, 2.05);
-        ig.add(star);
-        starMeshes.push(star);
+      // 3 visible, tappable sub-level pads (1 -> 2 -> 3) curving along the front of the island!
+      const worldLevels = ALL_LEVELS.filter((l) => l.world === cfg.world);
+      const subPositions = [
+        new THREE.Vector3(-1.35, topY + 0.09, 1.32),
+        new THREE.Vector3(0.0, topY + 0.09, 1.92),
+        new THREE.Vector3(1.35, topY + 0.09, 1.32),
+      ];
+
+      // Tiny stepping pebbles connecting sub-level 1 -> 2 -> 3
+      for (const [a, b] of [[0, 1], [1, 2]]) {
+        const mid = subPositions[a].clone().lerp(subPositions[b], 0.5);
+        const peb = new THREE.Mesh(pebbleGeo, pebbleMat);
+        peb.position.set(mid.x, topY + 0.03, mid.z);
+        ig.add(peb);
       }
+
+      const subLevels: SubLevelVisual[] = worldLevels.map((lvl, idx) => {
+        const pos = subPositions[idx] ?? subPositions[1];
+        const padMesh = new THREE.Mesh(
+          subPadGeo,
+          getPlasticMaterial('#64748b', 0.4, 0.08),
+        );
+        padMesh.position.copy(pos);
+        padMesh.receiveShadow = true;
+        padMesh.castShadow = true;
+        ig.add(padMesh);
+
+        const sRing = new THREE.Mesh(
+          subRingGeo,
+          getPlasticMaterial('#fde047', 0.16, 0.35, '#facc15', 0.5),
+        );
+        sRing.rotation.x = Math.PI / 2;
+        sRing.position.set(pos.x, pos.y + 0.05, pos.z);
+        sRing.visible = false;
+        ig.add(sRing);
+
+        const badgeTex = this.createSubLevelBadgeTexture(String(lvl.levelNumber), '#64748b');
+        const badgeMat = new THREE.SpriteMaterial({ map: badgeTex, transparent: true, depthTest: false });
+        const badge = new THREE.Sprite(badgeMat);
+        badge.position.set(pos.x, pos.y + 0.72, pos.z + 0.05);
+        badge.scale.set(0.86, 0.86, 1);
+        badge.renderOrder = 22;
+        ig.add(badge);
+
+        const sHit = new THREE.Mesh(subHitGeo, subHitMat);
+        sHit.position.set(pos.x, pos.y + 0.45, pos.z);
+        sHit.userData.worldId = cfg.world;
+        sHit.userData.levelId = lvl.id;
+        ig.add(sHit);
+
+        return {
+          levelId: lvl.id,
+          levelNumber: lvl.levelNumber,
+          padMesh,
+          ringMesh: sRing,
+          badgeSprite: badge,
+          hitMesh: sHit,
+          lastBadgeKey: '',
+          isNext: false,
+        };
+      });
 
       // 3D Padlock shown when the world is still locked
       const lockGroup = new THREE.Group();
@@ -401,12 +517,12 @@ export class WorldMapScene {
       lockGroup.position.set(dotLocal.x, dotLocal.y + 0.2, dotLocal.z);
       ig.add(lockGroup);
 
-      // Generous invisible tap target covering the whole island & dot for easy phone taps
+      // Generous invisible tap target covering the whole island
       const hitMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(cfg.radius + 0.4, cfg.radius + 0.4, 3.0, 14),
-        new THREE.MeshBasicMaterial({ visible: false }),
+        new THREE.CylinderGeometry(cfg.radius + 0.25, cfg.radius + 0.25, 2.8, 14),
+        subHitMat,
       );
-      hitMesh.position.set(0, 1.0, 0.2);
+      hitMesh.position.set(0, 0.9, 0.2);
       hitMesh.userData.worldId = cfg.world;
       ig.add(hitMesh);
 
@@ -416,48 +532,82 @@ export class WorldMapScene {
       ig.add(badgeSprite);
 
       this.worldGroup.add(ig);
-      const dotWorldPos = cfg.pos.clone().add(new THREE.Vector3(dotLocal.x, dotLocal.y + 0.1, dotLocal.z));
+      const dotWorldPos = new THREE.Vector3(initX, cfg.y, initZ).add(new THREE.Vector3(dotLocal.x, dotLocal.y + 0.1, dotLocal.z));
       this.islands.set(cfg.world, {
         world: cfg.world,
-        baseY: cfg.pos.y,
+        baseY: cfg.y,
+        dotLocal,
         dotCenter: dotWorldPos,
         dotMesh,
         ringMesh,
         hitMesh,
         lockGroup,
-        starMeshes,
+        subLevels,
         islandGroup: ig,
         badgeSprite,
         wobbleTimer: 0,
       });
     }
 
-    // Build curved stepping-stone brick bridges connecting World i -> World i+1
-    for (let i = 0; i < ISLANDS.length - 1; i++) {
-      const fromW = ISLANDS[i].world;
-      const toW = ISLANDS[i + 1].world;
-      const p0 = this.islands.get(fromW)!.dotCenter;
-      const p1 = this.islands.get(toW)!.dotCenter;
+    this.applyLayout(this.camera.aspect < 0.95);
+  }
+
+  private applyLayout(portrait: boolean): void {
+    this.isPortraitLayout = portrait;
+    const coords = portrait ? PORTRAIT_COORDS : LANDSCAPE_COORDS;
+    for (const cfg of ISLAND_BASE) {
+      const [x, z] = coords[cfg.world];
+      const vis = this.islands.get(cfg.world)!;
+      vis.islandGroup.position.set(x, cfg.y, z);
+      vis.dotCenter.set(x + vis.dotLocal.x, cfg.y + vis.dotLocal.y + 0.1, z + vis.dotLocal.z);
+    }
+    this.rebuildBridges();
+
+    // Keep the standing minifig snapped to the repositioned island if not mid-bridge
+    if (!this.travelSegment) {
+      const vis = this.islands.get(this.currentWorld);
+      if (vis) this.minifig.group.position.copy(vis.dotCenter);
+    }
+  }
+
+  private rebuildBridges(): void {
+    while (this.bridgesGroup.children.length > 0) {
+      this.bridgesGroup.remove(this.bridgesGroup.children[0]);
+    }
+    this.bridgeMeshes.length = 0;
+    this.bridgeCurves.clear();
+
+    const stepGeo = new THREE.CylinderGeometry(0.42, 0.48, 0.22, 10);
+    for (let i = 0; i < ISLAND_BASE.length - 1; i++) {
+      const fromW = ISLAND_BASE[i].world;
+      const toW = ISLAND_BASE[i + 1].world;
+      const p0 = this.islands.get(fromW)!.dotCenter.clone();
+      const p1 = this.islands.get(toW)!.dotCenter.clone();
       const mid = p0.clone().lerp(p1, 0.5);
-      mid.y = Math.max(p0.y, p1.y) + 0.28;
-      mid.z += i % 2 === 0 ? 1.15 : -1.15;
+      mid.y = Math.max(p0.y, p1.y) + 0.26;
+      if (Math.abs(p0.x - p1.x) > Math.abs(p0.z - p1.z)) {
+        mid.z += i % 2 === 0 ? 0.95 : -0.95;
+      } else {
+        mid.x += fromW === 2 ? 1.15 : -1.15;
+      }
 
       const curve = new THREE.CatmullRomCurve3([p0, mid, p1]);
       this.bridgeCurves.set(`${fromW}-${toW}`, curve);
 
+      const open = this.unlockedWorlds.has(toW);
+      const mat = open
+        ? getPlasticMaterial('#f59e0b', 0.32, 0.06)
+        : getPlasticMaterial('#475569', 0.65, 0.0);
+
       const steps: THREE.Mesh[] = [];
-      const count = 7;
+      const count = 6;
       for (let s = 1; s < count; s++) {
-        const t = s / count;
-        const pt = curve.getPointAt(t);
-        const stone = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.46, 0.52, 0.24, 10),
-          getPlasticMaterial('#f59e0b', 0.34, 0.05),
-        );
+        const pt = curve.getPointAt(s / count);
+        const stone = new THREE.Mesh(stepGeo, mat);
         stone.position.set(pt.x, pt.y - 0.14, pt.z);
         stone.receiveShadow = true;
         stone.castShadow = true;
-        this.worldGroup.add(stone);
+        this.bridgesGroup.add(stone);
         steps.push(stone);
       }
       this.bridgeMeshes.push({ from: fromW, to: toW, meshes: steps });
@@ -480,10 +630,10 @@ export class WorldMapScene {
     return this.travelSegment !== null || this.travelQueue.length > 0;
   }
 
-  /** Syncs unlocked worlds, completion star pips, and active bridge colors from SaveState. */
+  /** Syncs unlocked worlds, sub-level pad states, and active bridge colors from SaveState. */
   syncProgress(save: SaveState, unlockAllPreview = false): void {
     this.unlockedWorlds.clear();
-    for (const cfg of ISLANDS) {
+    for (const cfg of ISLAND_BASE) {
       const worldLevels = ALL_LEVELS.filter((l) => l.world === cfg.world);
       const isUnlocked =
         unlockAllPreview ||
@@ -491,6 +641,8 @@ export class WorldMapScene {
       if (isUnlocked) this.unlockedWorlds.add(cfg.world);
 
       const completedCount = worldLevels.filter((l) => save.completedLevelIds.includes(l.id)).length;
+      const nextLvl =
+        worldLevels.find((l) => (unlockAllPreview || save.unlockedLevelIds.includes(l.id)) && !save.completedLevelIds.includes(l.id));
       const vis = this.islands.get(cfg.world)!;
       vis.lockGroup.visible = !isUnlocked;
 
@@ -502,13 +654,32 @@ export class WorldMapScene {
         vis.dotMesh.material = getPlasticMaterial('#22c55e', 0.24, 0.08, '#16a34a', 0.18);
       }
 
-      vis.starMeshes.forEach((star, idx) => {
-        star.visible = isUnlocked;
-        const earned = idx < completedCount;
-        star.material = earned
-          ? getPlasticMaterial('#facc15', 0.16, 0.6, '#f59e0b', 0.35)
-          : getPlasticMaterial('#cbd5e1', 0.5, 0.05);
-      });
+      for (const sub of vis.subLevels) {
+        const lvlUnlocked = unlockAllPreview || save.unlockedLevelIds.includes(sub.levelId);
+        const lvlDone = save.completedLevelIds.includes(sub.levelId);
+        sub.isNext = lvlUnlocked && !lvlDone && nextLvl?.id === sub.levelId;
+
+        if (lvlDone) {
+          sub.padMesh.material = getPlasticMaterial('#facc15', 0.18, 0.5, '#f59e0b', 0.28);
+        } else if (lvlUnlocked) {
+          sub.padMesh.material = getPlasticMaterial('#22c55e', 0.24, 0.1, '#16a34a', 0.2);
+        } else {
+          sub.padMesh.material = getPlasticMaterial('#64748b', 0.55, 0.04);
+        }
+        sub.ringMesh.visible = sub.isNext;
+
+        const label = lvlDone ? '★' : String(sub.levelNumber);
+        const bg = lvlDone ? '#f59e0b' : lvlUnlocked ? '#16a34a' : '#64748b';
+        const key = `${label}:${bg}`;
+        if (sub.lastBadgeKey !== key) {
+          sub.lastBadgeKey = key;
+          const oldMap = sub.badgeSprite.material.map;
+          sub.badgeSprite.material.map = this.createSubLevelBadgeTexture(label, bg);
+          sub.badgeSprite.material.needsUpdate = true;
+          oldMap?.dispose();
+        }
+        sub.badgeSprite.material.opacity = lvlUnlocked ? 1.0 : 0.65;
+      }
     }
 
     for (const b of this.bridgeMeshes) {
@@ -525,8 +696,6 @@ export class WorldMapScene {
     this.travelQueue = [];
     this.travelSegment = null;
     this.enteringTimer = 0;
-    this.manualPanX = 0;
-    this.manualPanZ = 0;
     const vis = this.islands.get(world)!;
     this.minifig.group.position.copy(vis.dotCenter);
     this.minifig.group.rotation.y = 0;
@@ -558,8 +727,6 @@ export class WorldMapScene {
     } else if (target < start) {
       for (let w = start - 1; w >= target; w--) this.travelQueue.push(w as WorldId);
     }
-    this.manualPanX = 0;
-    this.manualPanZ = 0;
     if (!this.travelSegment) this.startNextSegment();
     return 'moving';
   }
@@ -587,6 +754,28 @@ export class WorldMapScene {
     this.minifig.setPose('run');
   }
 
+  /** Raycasts a pointer click on the canvas and returns a direct sub-level hit, if any. */
+  pickLevelAt(
+    clientX: number,
+    clientY: number,
+    canvasRect: DOMRect,
+  ): { world: WorldId; levelId: string } | null {
+    const ndc = new THREE.Vector2(
+      ((clientX - canvasRect.left) / canvasRect.width) * 2 - 1,
+      -((clientY - canvasRect.top) / canvasRect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const targets: THREE.Object3D[] = [];
+    for (const v of this.islands.values()) {
+      for (const s of v.subLevels) targets.push(s.hitMesh);
+    }
+    const hits = this.raycaster.intersectObjects(targets, false);
+    if (hits.length === 0) return null;
+    const { worldId, levelId } = hits[0].object.userData as { worldId?: WorldId; levelId?: string };
+    if (!worldId || !levelId) return null;
+    return { world: worldId, levelId };
+  }
+
   /** Raycasts a pointer click on the canvas and returns the clicked WorldId (or null). */
   pickWorldAt(clientX: number, clientY: number, canvasRect: DOMRect): WorldId | null {
     const ndc = new THREE.Vector2(
@@ -602,13 +791,19 @@ export class WorldMapScene {
     return (hits[0].object.userData.worldId as WorldId) ?? null;
   }
 
-  panBy(dx: number, dy: number): void {
-    this.manualPanX = THREE.MathUtils.clamp(this.manualPanX - dx * 0.032, -16, 16);
-    this.manualPanZ = THREE.MathUtils.clamp(this.manualPanZ - dy * 0.025, -5, 5);
+  panBy(_dx: number, _dy: number): void {
+    // All 6 islands are framed simultaneously in both portrait and landscape; no panning needed.
   }
 
   update(dt: number): void {
     this.time += dt;
+
+    // Auto-reflow archipelago between 2x3 portrait and 3x2 landscape when aspect flips
+    const aspect = Math.max(0.3, this.camera.aspect || 1);
+    const wantsPortrait = aspect < 0.95;
+    if (wantsPortrait !== this.isPortraitLayout) {
+      this.applyLayout(wantsPortrait);
+    }
 
     // Animate sea foam pulse
     for (let i = 0; i < this.foamRings.length; i++) {
@@ -628,16 +823,16 @@ export class WorldMapScene {
       this.oceanTiles.instanceMatrix.needsUpdate = true;
     }
 
-    // Animate islands' floating bob, glowing active rings, badges, orbiting stars, and locked wobble
+    // Animate islands' floating bob, glowing active rings, badges, sub-levels, and locked wobble
     let currentBob = 0;
     for (const [wId, vis] of this.islands.entries()) {
       const isSelected = wId === this.currentWorld && !this.isTraveling();
-      const bob = Math.sin(this.time * 1.55 + wId * 1.15) * 0.09;
+      const bob = Math.sin(this.time * 1.55 + wId * 1.15) * 0.08;
       vis.islandGroup.position.y = vis.baseY + bob;
       if (wId === this.currentWorld) currentBob = bob;
 
-      vis.badgeSprite.position.y = 3.27 + Math.sin(this.time * 2.4 + wId) * 0.1;
-      const badgeScale = isSelected ? 1.72 + Math.sin(this.time * 4.5) * 0.08 : 1.48;
+      vis.badgeSprite.position.y = 3.22 + Math.sin(this.time * 2.4 + wId) * 0.09;
+      const badgeScale = isSelected ? 1.65 + Math.sin(this.time * 4.5) * 0.08 : 1.42;
       vis.badgeSprite.scale.set(badgeScale, badgeScale, 1);
       vis.badgeSprite.material.opacity = this.unlockedWorlds.has(wId) ? 1.0 : 0.55;
 
@@ -648,10 +843,19 @@ export class WorldMapScene {
       } else {
         vis.ringMesh.scale.set(0.92, 0.92, 1);
       }
-      vis.starMeshes.forEach((star, idx) => {
-        star.rotation.y = this.time * 2.2 + idx;
-        star.position.y = 1.08 + Math.sin(this.time * 3 + idx) * 0.08;
+
+      vis.subLevels.forEach((sub, idx) => {
+        if (sub.isNext) {
+          const p = 1.0 + Math.sin(this.time * 5.5 + idx) * 0.1;
+          sub.ringMesh.scale.set(p, p, 1);
+          const bs = 0.94 + Math.sin(this.time * 5.0 + idx) * 0.06;
+          sub.badgeSprite.scale.set(bs, bs, 1);
+        } else {
+          sub.badgeSprite.scale.set(0.84, 0.84, 1);
+        }
+        sub.badgeSprite.position.y = 1.24 + Math.sin(this.time * 2.8 + wId + idx) * 0.04;
       });
+
       if (vis.wobbleTimer > 0) {
         vis.wobbleTimer = Math.max(0, vis.wobbleTimer - dt);
         vis.islandGroup.rotation.z = Math.sin(vis.wobbleTimer * 44) * 0.08;
@@ -686,20 +890,27 @@ export class WorldMapScene {
 
     this.minifig.update(dt);
 
-    // Frame all 6 islands simultaneously without requiring side-scrolling!
-    const desiredFocus = new THREE.Vector3(
-      THREE.MathUtils.clamp(this.manualPanX * 0.45, -3.5, 3.5),
-      0.3,
-      THREE.MathUtils.clamp(this.manualPanZ * 0.45 + 0.35, -2.5, 3.0),
-    );
-    this.camFocus.lerp(desiredFocus, Math.min(1, dt * 5.2));
+    // Compute exact camera distance from fov & aspect so ALL 6 islands fit with zero panning!
+    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const tanHalfV = Math.tan(vFovRad / 2);
+    const tanHalfH = tanHalfV * aspect;
 
-    const portrait = this.camera.aspect < 0.85;
-    this.camera.position.set(
-      this.camFocus.x,
-      portrait ? 28.0 : 21.5,
-      this.camFocus.z + (portrait ? 29.0 : 20.5),
-    );
-    this.camera.lookAt(this.camFocus.x, 0.2, this.camFocus.z - 0.2);
+    // Bounding half-extents of the archipelago (including sub-level badges and HUD safe margin)
+    const halfWidth = wantsPortrait ? 7.6 : 11.4;
+    const halfDepth = wantsPortrait ? 13.0 : 9.4;
+
+    // Camera tilted down ~56° (portrait) or ~48° (landscape) for crisp diorama readability
+    const elevAngle = THREE.MathUtils.degToRad(wantsPortrait ? 58 : 48);
+    const sinElev = Math.sin(elevAngle);
+    const cosElev = Math.cos(elevAngle);
+
+    const distForWidth = halfWidth / tanHalfH;
+    const distForHeight = (halfDepth * sinElev) / tanHalfV;
+    const camDist = Math.max(distForWidth, distForHeight) * 1.06;
+
+    const focusZ = wantsPortrait ? 0.5 : 0.4;
+    this.camFocus.set(0, 0.2, focusZ);
+    this.camera.position.set(0, this.camFocus.y + camDist * sinElev, this.camFocus.z + camDist * cosElev);
+    this.camera.lookAt(this.camFocus.x, 0.2, this.camFocus.z - 0.15);
   }
 }
