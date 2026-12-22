@@ -585,15 +585,15 @@ body {
   100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
 }
 
-/* Puzzle room overlay — gorgeous vertical Mario-Run card floating above the live 3D minifigure! */
+/* Puzzle room overlay — 3D minifigure & room at TOP, tactile brick card at BOTTOM */
 .puzzle-layout {
   width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  padding: 62px 12px 18px;
+  justify-content: flex-end;
+  padding: 56px 12px 16px;
   pointer-events: none;
 }
 
@@ -623,7 +623,7 @@ body {
     0 10px 0 rgba(180, 83, 9, 0.45),
     0 18px 36px rgba(15, 23, 42, 0.4);
   padding: 14px 14px 18px;
-  max-height: 68%;
+  max-height: 60%;
   max-width: 400px;
   width: 100%;
   display: flex;

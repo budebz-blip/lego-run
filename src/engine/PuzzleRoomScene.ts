@@ -161,8 +161,9 @@ export class PuzzleRoomScene {
     if (portrait) {
       this.minifig.group.position.set(-1.65, 0, 1.3);
       this.minifig.group.rotation.y = 0.28;
-      this.camera.position.set(0.2 + Math.sin(this.time * 0.5) * 0.12, 4.9, 16.5);
-      this.camera.lookAt(0.2, 3.1, 0);
+      // Look lower than the floor so the minifigure & room sit cleanly in the TOP ~40% above the bottom puzzle card
+      this.camera.position.set(0.2 + Math.sin(this.time * 0.5) * 0.12, 1.4, 16.5);
+      this.camera.lookAt(0.2, -1.9, 0);
     } else {
       this.minifig.group.position.set(-4.1, 0, 0.8);
       this.minifig.group.rotation.y = 0.55;
