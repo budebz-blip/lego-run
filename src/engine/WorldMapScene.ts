@@ -23,6 +23,7 @@ const ISLANDS: IslandLayout[] = [
 
 interface IslandVisual {
   world: WorldId;
+  baseY: number;
   dotCenter: THREE.Vector3;
   dotMesh: THREE.Mesh;
   ringMesh: THREE.Mesh;
@@ -30,6 +31,7 @@ interface IslandVisual {
   lockGroup: THREE.Group;
   starMeshes: THREE.Mesh[];
   islandGroup: THREE.Group;
+  badgeSprite: THREE.Sprite;
   wobbleTimer: number;
 }
 
@@ -42,6 +44,9 @@ export class WorldMapScene {
   private readonly bridgeMeshes: { from: WorldId; to: WorldId; meshes: THREE.Mesh[] }[] = [];
   private readonly bridgeCurves = new Map<string, THREE.CatmullRomCurve3>();
   private readonly foamRings: THREE.Mesh[] = [];
+  private oceanTiles: THREE.InstancedMesh | null = null;
+  private oceanBasePositions: { x: number; z: number }[] = [];
+  private readonly oceanDummy = new THREE.Object3D();
   private readonly raycaster = new THREE.Raycaster();
 
   private unlockedWorlds = new Set<WorldId>([1]);
@@ -103,18 +108,60 @@ export class WorldMapScene {
     const tileMat = getPlasticMaterial('#38bdf8', 0.3, 0.04);
     const tileGeo = new THREE.BoxGeometry(2.6, 0.08, 1.4);
     const inst = new THREE.InstancedMesh(tileGeo, tileMat, 36);
-    const dummy = new THREE.Object3D();
+    this.oceanBasePositions = [];
     for (let i = 0; i < 36; i++) {
-      dummy.position.set(
-        -26 + (i % 9) * 6.5 + ((i * 7) % 3) * 0.9,
-        -0.52,
-        -16 + Math.floor(i / 9) * 9.5 + ((i * 5) % 4),
-      );
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
+      const x = -26 + (i % 9) * 6.5 + ((i * 7) % 3) * 0.9;
+      const z = -16 + Math.floor(i / 9) * 9.5 + ((i * 5) % 4);
+      this.oceanBasePositions.push({ x, z });
+      this.oceanDummy.position.set(x, -0.52, z);
+      this.oceanDummy.updateMatrix();
+      inst.setMatrixAt(i, this.oceanDummy.matrix);
     }
     inst.instanceMatrix.needsUpdate = true;
+    this.oceanTiles = inst;
     this.worldGroup.add(inst);
+  }
+
+  private createWorldBadge(world: WorldId, accentColor: string): THREE.Sprite {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    // Bright circular badge with thick white border and subtle shadow
+    ctx.save();
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.45)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 4;
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2 - 2, 46, 0, Math.PI * 2);
+    ctx.fillStyle = accentColor;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2 - 2, 46, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.font = '900 58px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+    ctx.lineWidth = 6;
+    ctx.strokeText(String(world), size / 2, size / 2 + 2);
+    ctx.fillText(String(world), size / 2, size / 2 + 2);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(1.55, 1.55, 1);
+    sprite.renderOrder = 20;
+    return sprite;
   }
 
   private buildIslandProps(world: WorldId, g: THREE.Group, topY: number): void {
@@ -363,10 +410,16 @@ export class WorldMapScene {
       hitMesh.userData.worldId = cfg.world;
       ig.add(hitMesh);
 
+      // Crisp floating world number badge (1-6) so kids instantly see island order
+      const badgeSprite = this.createWorldBadge(cfg.world, cfg.world === 4 ? '#38bdf8' : cfg.topColor);
+      badgeSprite.position.set(0, topY + 2.85, -0.35);
+      ig.add(badgeSprite);
+
       this.worldGroup.add(ig);
       const dotWorldPos = cfg.pos.clone().add(new THREE.Vector3(dotLocal.x, dotLocal.y + 0.1, dotLocal.z));
       this.islands.set(cfg.world, {
         world: cfg.world,
+        baseY: cfg.pos.y,
         dotCenter: dotWorldPos,
         dotMesh,
         ringMesh,
@@ -374,6 +427,7 @@ export class WorldMapScene {
         lockGroup,
         starMeshes,
         islandGroup: ig,
+        badgeSprite,
         wobbleTimer: 0,
       });
     }
@@ -562,9 +616,31 @@ export class WorldMapScene {
       this.foamRings[i].scale.set(s, s, 1);
     }
 
-    // Animate islands' glowing active rings, orbiting stars, and locked wobble
+    // Subtle ocean plate wave shimmer
+    if (this.oceanTiles) {
+      for (let i = 0; i < this.oceanBasePositions.length; i++) {
+        const base = this.oceanBasePositions[i];
+        const wave = Math.sin(this.time * 1.5 + i * 0.7) * 0.035;
+        this.oceanDummy.position.set(base.x, -0.52 + wave, base.z);
+        this.oceanDummy.updateMatrix();
+        this.oceanTiles.setMatrixAt(i, this.oceanDummy.matrix);
+      }
+      this.oceanTiles.instanceMatrix.needsUpdate = true;
+    }
+
+    // Animate islands' floating bob, glowing active rings, badges, orbiting stars, and locked wobble
+    let currentBob = 0;
     for (const [wId, vis] of this.islands.entries()) {
       const isSelected = wId === this.currentWorld && !this.isTraveling();
+      const bob = Math.sin(this.time * 1.55 + wId * 1.15) * 0.09;
+      vis.islandGroup.position.y = vis.baseY + bob;
+      if (wId === this.currentWorld) currentBob = bob;
+
+      vis.badgeSprite.position.y = 3.27 + Math.sin(this.time * 2.4 + wId) * 0.1;
+      const badgeScale = isSelected ? 1.72 + Math.sin(this.time * 4.5) * 0.08 : 1.48;
+      vis.badgeSprite.scale.set(badgeScale, badgeScale, 1);
+      vis.badgeSprite.material.opacity = this.unlockedWorlds.has(wId) ? 1.0 : 0.55;
+
       vis.ringMesh.visible = this.unlockedWorlds.has(wId);
       if (isSelected) {
         const pulse = 1.06 + Math.sin(this.time * 5.2) * 0.1;
@@ -600,8 +676,12 @@ export class WorldMapScene {
         const tan = this.travelSegment.curve.getTangentAt(t);
         this.minifig.group.rotation.y = Math.atan2(tan.x, tan.z);
       }
-    } else if (this.enteringTimer > 0) {
-      this.enteringTimer = Math.max(0, this.enteringTimer - dt);
+    } else {
+      const stand = this.islands.get(this.currentWorld)!;
+      this.minifig.group.position.y = stand.dotCenter.y + currentBob;
+      if (this.enteringTimer > 0) {
+        this.enteringTimer = Math.max(0, this.enteringTimer - dt);
+      }
     }
 
     this.minifig.update(dt);
