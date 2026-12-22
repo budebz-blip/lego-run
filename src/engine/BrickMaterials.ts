@@ -208,11 +208,11 @@ export function createMinifigFaceTexture(skinColor: string): THREE.CanvasTexture
 
     const cx = 256;
 
-    // Two classic crisp solid black dot eyes (spaced cleanly in upper-middle third)
+    // Two classic crisp solid black dot eyes centered slightly lower on the cylinder
     ctx.fillStyle = '#141414';
     for (const ex of [cx - 26, cx + 26]) {
       ctx.beginPath();
-      ctx.ellipse(ex, 106, 9.5, 10.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(ex, 118, 9.2, 10.2, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -221,7 +221,7 @@ export function createMinifigFaceTexture(skinColor: string): THREE.CanvasTexture
     ctx.lineWidth = 6.5;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(cx, 122, 30, 0.28 * Math.PI, 0.72 * Math.PI, false);
+    ctx.arc(cx, 132, 30, 0.28 * Math.PI, 0.72 * Math.PI, false);
     ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(canvas);

@@ -82,8 +82,8 @@ const sharedTorsoDecalGeo = createTorsoDecalGeometry();
 
 /** Authentic thick flat-sided extruded C-clamp minifigure hand (open gap pointing straight down!) */
 function createClassicHandGeometry(): THREE.ExtrudeGeometry {
-  const outerR = 0.118;
-  const innerR = 0.068;
+  const outerR = 0.095;
+  const innerR = 0.055;
   const halfGap = 0.62; // ~71° opening matching classic clutch C-shape
   // Start right of bottom gap (-PI/2 + halfGap), sweep CCW around top to left of gap (-PI/2 - halfGap)
   const startA = -Math.PI / 2 + halfGap;
@@ -94,10 +94,10 @@ function createClassicHandGeometry(): THREE.ExtrudeGeometry {
   shape.closePath();
 
   const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.115,
+    depth: 0.092,
     bevelEnabled: true,
-    bevelThickness: 0.012,
-    bevelSize: 0.008,
+    bevelThickness: 0.01,
+    bevelSize: 0.006,
     bevelSegments: 2,
   });
   geo.center();
@@ -135,15 +135,15 @@ function buildMinifigArm(shirtMat: THREE.Material, skinMat: THREE.Material, side
   armGroup.add(forearm);
 
   // Classic yellow cylindrical wrist stem tucked right inside the cuff
-  const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.054, 0.11, 16), skinMat);
-  wrist.position.set(side * 0.132, -0.42, 0.105);
+  const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.045, 0.10, 16), skinMat);
+  wrist.position.set(side * 0.130, -0.415, 0.102);
   wrist.rotation.z = side * 0.26;
   wrist.rotation.x = -0.34;
   armGroup.add(wrist);
 
   // Iconic open C-clamp hand facing straight FORWARD with gap pointing DOWN, tilted gently outward
   const claw = new THREE.Mesh(sharedHandGeo, skinMat);
-  claw.position.set(side * 0.155, -0.505, 0.135);
+  claw.position.set(side * 0.148, -0.482, 0.128);
   claw.rotation.z = side * 0.28;
   claw.rotation.x = -0.12;
   claw.castShadow = true;
