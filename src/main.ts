@@ -515,6 +515,12 @@ function loop(ts: number): void {
           }
         } else if (ev.type === 'powerup') {
           scenes.runnerScene.powerUpEffect(ev.x, ev.y, ev.kind);
+        } else if (ev.type === 'prop-interact') {
+          if (ev.value > 0) {
+            levelEarnedStuds += ev.value;
+            saveState({ ...save, studs: save.studs + ev.value });
+          }
+          scenes.runnerScene.propInteractEffect(ev.id, ev.interaction, ev.x, ev.y, ev.color);
         } else if (ev.type === 'laser-hit' || ev.type === 'star-smash') {
           levelEarnedStuds += ev.value;
           saveState({ ...save, studs: save.studs + ev.value });

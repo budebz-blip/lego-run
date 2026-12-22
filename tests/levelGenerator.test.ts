@@ -110,4 +110,31 @@ describe('levelGenerator', () => {
     expect(sawBig).toBe(true);
     expect(sawFlying).toBe(true);
   });
+
+  it('spawns power-ups clear of coins and populates 5 novel interactive scenery props per world', () => {
+    const propsPerWorld = new Map<number, Set<string>>();
+    for (const lvl of ALL_LEVELS) {
+      if (!propsPerWorld.has(lvl.world)) propsPerWorld.set(lvl.world, new Set());
+      for (const s of lvl.stretches) {
+        // Power-ups must never conflict/overlap with coins
+        for (const pu of s.powerUps ?? []) {
+          for (const st of s.studs) {
+            const d = Math.hypot(pu.x - st.x, pu.y - st.y);
+            expect(
+              d,
+              `Power-up ${pu.id} too close (${d.toFixed(2)}) to coin ${st.id} in ${lvl.id} stretch ${s.index}`,
+            ).toBeGreaterThanOrEqual(1.5);
+          }
+        }
+        // Every stretch should include interactive scenery props
+        expect((s.sceneryProps?.length ?? 0), `${lvl.id} s${s.index} should have interactive props`).toBeGreaterThanOrEqual(2);
+        for (const prop of s.sceneryProps ?? []) {
+          propsPerWorld.get(lvl.world)!.add(prop.typeId);
+        }
+      }
+    }
+    for (let w = 1; w <= 6; w++) {
+      expect(propsPerWorld.get(w)?.size, `World ${w} should feature all 5 novel interactive props`).toBeGreaterThanOrEqual(5);
+    }
+  });
 });

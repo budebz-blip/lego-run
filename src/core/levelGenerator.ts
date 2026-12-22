@@ -1,10 +1,12 @@
 import { WORLD_THEMES } from './curriculum';
 import { pickLevelPuzzleTypes } from './puzzleGenerator';
+import { WORLD_SCENERY_PROPS } from './sceneryCatalog';
 import type {
   CaveZone,
   LevelSpec,
   PowerUpKind,
   RunnerPowerUp,
+  RunnerSceneryProp,
   RunnerSlime,
   RunnerStretch,
   RunnerStud,
@@ -1023,9 +1025,26 @@ function buildStretch(
     addBlueCoin(studs, `w${world}l${levelNumber}s${stretchIndex}-bonus-blue`, endPlatX + 2.5, endPlatY + 3.4);
   }
 
-  // Place 2 random power-ups above solid platforms spaced across the stretch
+  const cleanStuds = sanitizeStuds(studs, platforms);
+
+  // Place 2 random power-ups above solid platforms spaced across the stretch, strictly clear of all coins & walls!
   const powerUps: RunnerPowerUp[] = [];
   const powerKinds: PowerUpKind[] = ['invincibility', 'lasers', 'infinite-jumps'];
+  const walls = platforms.filter((p) => p.kind === 'wall');
+  const isClearOfCoinsAndWalls = (cx: number, cy: number, minCoinDist: number): boolean => {
+    for (const s of cleanStuds) {
+      const dx = s.x - cx;
+      const dy = s.y - cy;
+      if (dx * dx + dy * dy < minCoinDist * minCoinDist) return false;
+    }
+    for (const w of walls) {
+      if (cx > w.x - 1.2 && cx < w.x + w.w + 1.2 && cy > w.y - 0.8 && cy < w.y + w.h + 1.2) {
+        return false;
+      }
+    }
+    return true;
+  };
+
   const candidates = platforms.filter(
     (p) =>
       p.kind === 'solid' &&
@@ -1036,19 +1055,122 @@ function buildStretch(
   );
   if (candidates.length > 0) {
     const pickCount = candidates.length >= 3 ? 2 : 1;
+    const usedPlatIds = new Set<string>();
     for (let i = 0; i < pickCount; i++) {
-      const idx = Math.min(
+      const baseIdx = Math.min(
         candidates.length - 1,
         Math.floor(((i + 0.35 + rng() * 0.3) / pickCount) * candidates.length),
       );
-      const plat = candidates[idx];
-      const kind = powerKinds[Math.floor(rng() * powerKinds.length)];
-      powerUps.push({
-        id: `w${world}l${levelNumber}s${stretchIndex}-pu-${i}`,
-        x: plat.x + plat.w * 0.5,
-        y: plat.y + plat.h + 1.85,
-        kind,
-      });
+      let placed = false;
+      for (let step = 0; step < candidates.length && !placed; step++) {
+        const plat = candidates[(baseIdx + step) % candidates.length];
+        if (usedPlatIds.has(plat.id)) continue;
+        // Try several horizontal & height offsets to avoid overlapping any coins
+        const trySpots: [number, number][] = [
+          [plat.x + plat.w * 0.5, plat.y + plat.h + 2.0],
+          [plat.x + plat.w * 0.28, plat.y + plat.h + 1.9],
+          [plat.x + plat.w * 0.72, plat.y + plat.h + 1.9],
+          [plat.x + plat.w * 0.5, plat.y + plat.h + 3.1],
+        ];
+        for (const [px, py] of trySpots) {
+          if (px < plat.x + 0.8 || px > plat.x + plat.w - 0.8) continue;
+          if (!isClearOfCoinsAndWalls(px, py, 1.65)) continue;
+          if (powerUps.some((pu) => Math.hypot(pu.x - px, pu.y - py) < 5.0)) continue;
+          const kind = powerKinds[Math.floor(rng() * powerKinds.length)];
+          powerUps.push({
+            id: `w${world}l${levelNumber}s${stretchIndex}-pu-${i}`,
+            x: px,
+            y: py,
+            kind,
+          });
+          usedPlatIds.add(plat.id);
+          placed = true;
+          break;
+        }
+      }
+    }
+  }
+
+  // Spawn rich interactive world-themed scenery props (all 5 novel elements per world: bouncy, perch, smash, boost!)
+  const sceneryProps: RunnerSceneryProp[] = [];
+  const worldDefs = WORLD_SCENERY_PROPS[world] ?? WORLD_SCENERY_PROPS[1];
+  const propHostPlats = platforms.filter(
+    (p) =>
+      (p.kind === 'solid' || p.kind === 'pipe-base') &&
+      p.tier !== 'ceiling' &&
+      p.w >= 2.8 &&
+      p.x + p.w > 4.2,
+  );
+
+  // Rotate prop order per level & stretch so every run showcases all 5 novel world elements!
+  const startPropOffset = (levelNumber * 2 + stretchIndex) % worldDefs.length;
+  let propCounter = 0;
+
+  for (let pi = 0; pi < propHostPlats.length && sceneryProps.length < 7; pi++) {
+    const plat = propHostPlats[pi];
+    // Skip starting spawn zone & finish pipe zone
+    const safeMinX = Math.max(plat.x + 0.95, 3.5);
+    const safeMaxX = Math.min(plat.x + plat.w - 0.95, endPlatX + 3.4);
+    if (safeMaxX - safeMinX < 0.5) continue;
+
+    // Long platforms can host up to 2 well-spaced props; shorter ledges host 1
+    const slotsForPlat = plat.w >= 8.2 ? [0.24, 0.76] : [0.5];
+    for (const slotCenter of slotsForPlat) {
+      if (sceneryProps.length >= 7) break;
+      const def = worldDefs[(startPropOffset + propCounter) % worldDefs.length];
+      const tryFracs = [
+        slotCenter,
+        Math.max(0.1, slotCenter - 0.16),
+        Math.min(0.9, slotCenter + 0.16),
+        0.5,
+        0.2,
+        0.8,
+      ];
+      for (const frac of tryFracs) {
+        const cx = safeMinX + (safeMaxX - safeMinX) * frac;
+        const baseY = def.floating ? plat.y + plat.h + 1.55 : plat.y + plat.h;
+        const centerY = baseY + def.hitH * 0.5;
+
+        // Stay well clear of cave walls, power-ups, coins, and neighboring props
+        let conflict = false;
+        for (const w of walls) {
+          if (cx > w.x - 1.5 && cx < w.x + w.w + 1.5 && baseY < w.y + w.h + 1.0 && baseY + def.h > w.y - 0.5) {
+            conflict = true;
+            break;
+          }
+        }
+        if (conflict) continue;
+
+        if (powerUps.some((pu) => Math.hypot(pu.x - cx, pu.y - centerY) < 2.0)) continue;
+        if (sceneryProps.some((sp) => Math.hypot(sp.x - cx, sp.y - baseY) < 3.6)) continue;
+        if (cleanStuds.some((st) => Math.hypot(st.x - cx, st.y - centerY) < 1.15)) continue;
+
+        // Keep clear of ceiling overhead if in a cave
+        const ceilingBlocked = platforms.some(
+          (c) =>
+            c.tier === 'ceiling' &&
+            cx > c.x - 0.5 &&
+            cx < c.x + c.w + 0.5 &&
+            baseY + def.h + 1.1 > c.y,
+        );
+        if (ceilingBlocked) continue;
+
+        sceneryProps.push({
+          id: `w${world}l${levelNumber}s${stretchIndex}-prop-${propCounter++}`,
+          typeId: def.typeId,
+          interaction: def.interaction,
+          x: cx,
+          y: baseY,
+          w: def.w,
+          h: def.h,
+          hitW: def.hitW,
+          hitH: def.hitH,
+          accentColor: def.accentColor,
+          bonusValue: def.bonusValue,
+          floating: def.floating,
+        });
+        break;
+      }
     }
   }
 
@@ -1058,9 +1180,10 @@ function buildStretch(
     spawnX: 0,
     spawnY: 1,
     platforms,
-    studs: sanitizeStuds(studs, platforms),
+    studs: cleanStuds,
     slimes,
     powerUps,
+    sceneryProps,
     caveZones: caveZones.length > 0 ? caveZones : undefined,
     isFullCave: isFullCave || undefined,
     endType: stretchIndex === 2 ? 'flag' : 'pipe',

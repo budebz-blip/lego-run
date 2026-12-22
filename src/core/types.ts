@@ -201,6 +201,23 @@ export interface RunnerPowerUp {
   kind: PowerUpKind;
 }
 
+export type SceneryInteraction = 'bouncy' | 'perch' | 'smash' | 'boost';
+
+export interface RunnerSceneryProp {
+  id: string;
+  typeId: string;
+  interaction: SceneryInteraction;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  hitW: number;
+  hitH: number;
+  accentColor: string;
+  bonusValue: number;
+  floating?: boolean;
+}
+
 export interface RunnerStretch {
   index: 0 | 1 | 2;
   world: WorldId;
@@ -210,6 +227,7 @@ export interface RunnerStretch {
   studs: RunnerStud[];
   slimes: RunnerSlime[];
   powerUps?: RunnerPowerUp[];
+  sceneryProps?: RunnerSceneryProp[];
   caveZones?: CaveZone[];
   isFullCave?: boolean;
   endType: 'pipe' | 'flag';
@@ -315,6 +333,7 @@ export interface RunnerState {
   nextLaserId: number;
   lasers: ActiveLaserState[];
   collectedPowerUpIds: Set<string>;
+  triggeredPropIds: Set<string>;
   respawnFreezeTimer: number;
   runStuds: number;
   collectedStudIds: Set<string>;
@@ -334,6 +353,7 @@ export type RunnerEvent =
   | { type: 'spring' }
   | { type: 'stud'; id: string; value: number; x: number; y: number; kind?: StudKind }
   | { type: 'powerup'; id: string; kind: PowerUpKind; x: number; y: number }
+  | { type: 'prop-interact'; id: string; interaction: SceneryInteraction; x: number; y: number; color: string; value: number }
   | { type: 'laser-fire'; x: number; y: number }
   | { type: 'laser-hit'; id: string; value: number; x: number; y: number }
   | { type: 'star-smash'; id: string; value: number; x: number; y: number }

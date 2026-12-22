@@ -112,6 +112,7 @@ export function createRunnerState(
     nextLaserId: 1,
     lasers: [],
     collectedPowerUpIds: new Set<string>(),
+    triggeredPropIds: new Set<string>(),
     respawnFreezeTimer: 0,
     runStuds: 0,
     collectedStudIds: new Set<string>(),
@@ -251,11 +252,15 @@ export function stepRunner(
   }
 
   // Horizontal movement + gravity:
-  // When running/flying backward after a wall-kick, apply forward acceleration so the character
-  // smoothly slows down, turns around, and accelerates back to forward auto-run instead of running backward forever.
+  // While clinging/sliding down a wall, do NOT apply forward recovery (keep pinned to wall!).
+  // Otherwise, when running/flying backward after a wall-kick, smoothly accelerate forward
+  // so the character slows down, turns around, and resumes forward auto-run.
   const prevX = state.x;
   const prevY = state.y;
-  if (state.facing === -1 || state.vx < 0) {
+  const prevWallSlide = state.wallSlideDir;
+  if (prevWallSlide !== 0) {
+    state.vx = 0;
+  } else if (state.facing === -1 || state.vx < 0) {
     const accel = state.grounded
       ? PHYSICS_CONSTANTS.backwardGroundAccel
       : PHYSICS_CONSTANTS.backwardAirAccel;
@@ -332,6 +337,47 @@ export function stepRunner(
       break;
     }
   }
+
+  // 1b) Interactive scenery props: jump-on perches & bouncy tops (mushrooms, umbrellas, haystacks, clouds, geysers, drums...)
+  if (!landed && stretch.sceneryProps) {
+    for (const prop of stretch.sceneryProps) {
+      if (prop.interaction !== 'perch' && prop.interaction !== 'bouncy') continue;
+      const propLeft = prop.x - prop.hitW * 0.5;
+      const propRight = prop.x + prop.hitW * 0.5;
+      const propTop = prop.y + prop.hitH;
+      const overlapsX = pRight > propLeft + 0.04 && pLeft < propRight - 0.04;
+      const wasAbove = prevY >= propTop - 0.42;
+      const nowAtOrBelow = state.y <= propTop && state.vy <= 0;
+      if (overlapsX && wasAbove && nowAtOrBelow) {
+        state.y = propTop;
+        state.airJumpsLeft = PHYSICS_CONSTANTS.maxAirJumps;
+        if (prop.interaction === 'bouncy') {
+          state.vy = 14.8;
+          state.grounded = false;
+          state.coyoteTimer = 0;
+          landed = false;
+          const firstTime = !state.triggeredPropIds.has(prop.id);
+          if (firstTime) {
+            state.triggeredPropIds.add(prop.id);
+            state.runStuds += prop.bonusValue;
+          }
+          events.push({
+            type: 'prop-interact',
+            id: prop.id,
+            interaction: 'bouncy',
+            x: prop.x,
+            y: propTop,
+            color: prop.accentColor,
+            value: firstTime ? prop.bonusValue : 0,
+          });
+        } else {
+          state.vy = 0;
+          landed = true;
+        }
+        break;
+      }
+    }
+  }
   state.grounded = landed;
 
   // 2) Solid vertical side collisions against 'wall' platforms (enables wall-slide & wall-kick!)
@@ -349,8 +395,8 @@ export function stepRunner(
     const overlapsY = state.y < wallTop - 0.14 && state.y + state.h > wallBottom + 0.06;
     if (!overlapsY) continue;
 
-    // Moving right into the wall's left face
-    if (state.vx >= 0 && prevX + halfW <= wallLeft + 0.18 && pRight >= wallLeft) {
+    // Moving right (or already clinging) into the wall's left face
+    if ((state.vx >= 0 || prevWallSlide === 1) && prevX + halfW <= wallLeft + 0.18 && pRight >= wallLeft - 0.02) {
       state.x = wallLeft - halfW;
       pLeft = state.x - halfW;
       pRight = state.x + halfW;
@@ -364,8 +410,8 @@ export function stepRunner(
       break;
     }
 
-    // Moving left into the wall's right face
-    if (state.vx <= 0 && prevX - halfW >= wallRight - 0.18 && pLeft <= wallRight) {
+    // Moving left (or already clinging) into the wall's right face
+    if ((state.vx <= 0 || prevWallSlide === -1) && prevX - halfW >= wallRight - 0.18 && pLeft <= wallRight + 0.02) {
       state.x = wallRight + halfW;
       pLeft = state.x - halfW;
       pRight = state.x + halfW;
@@ -397,6 +443,38 @@ export function stepRunner(
         y: stud.y,
         kind: stud.kind ?? 'gold',
       });
+    }
+  }
+
+  // Interactive smash & boost scenery props (crates, beach balls, barrels, crystals, chests, star rings, lanterns, windmills!)
+  if (stretch.sceneryProps) {
+    for (const prop of stretch.sceneryProps) {
+      if (prop.interaction !== 'smash' && prop.interaction !== 'boost') continue;
+      if (state.triggeredPropIds.has(prop.id)) continue;
+      const propCy = prop.y + prop.hitH * 0.5;
+      const dx = Math.abs(state.x - prop.x);
+      const dy = Math.abs(playerCenterY - propCy);
+      if (dx < (prop.hitW + state.w) * 0.5 && dy < (prop.hitH + state.h) * 0.48) {
+        state.triggeredPropIds.add(prop.id);
+        state.runStuds += prop.bonusValue;
+        if (prop.interaction === 'boost') {
+          state.vy = Math.max(state.vy, 13.0);
+          state.grounded = false;
+          state.airJumpsLeft = PHYSICS_CONSTANTS.maxAirJumps;
+        } else if (state.vy < -1.5) {
+          // Small playful pop when stomping a crate/chest/ball from above
+          state.vy = 8.4;
+        }
+        events.push({
+          type: 'prop-interact',
+          id: prop.id,
+          interaction: prop.interaction,
+          x: prop.x,
+          y: propCy,
+          color: prop.accentColor,
+          value: prop.bonusValue,
+        });
+      }
     }
   }
 

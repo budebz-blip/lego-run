@@ -348,4 +348,86 @@ describe('physics', () => {
     expect(state.facing).toBe(1);
     expect(state.vx).toBeGreaterThan(0);
   });
+
+  it('does not apply forward recovery while sliding down a left wall', () => {
+    const stretch = makeStretch({
+      platforms: [
+        { id: 'floor', x: 0, y: 0, w: 20, h: 1, kind: 'solid', colorIndex: 0, tier: 'main' },
+        { id: 'left-wall', x: 1, y: 1, w: 1.6, h: 12, kind: 'wall', colorIndex: 3, tier: 'wall' },
+      ],
+    });
+    const state = createRunnerState(stretch, 3);
+    // Position player airborne, moving left into the right face of left-wall (x = 2.6)
+    state.x = 3.1;
+    state.y = 10;
+    state.vx = -7.0;
+    state.vy = 0;
+    state.facing = -1;
+    state.grounded = false;
+
+    let clungFrames = 0;
+    for (let i = 0; i < 60; i++) {
+      stepRunner(state, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+      if (state.wallSlideDir === -1) {
+        clungFrames++;
+        expect(state.vx).toBe(0);
+        expect(state.facing).toBe(-1);
+      }
+    }
+    expect(clungFrames).toBeGreaterThanOrEqual(45);
+  });
+
+  it('supports jumping on bouncy/perch props and smashing/boosting scenery props', () => {
+    const stretch = makeStretch({
+      platforms: [{ id: 'floor', x: 0, y: 0, w: 40, h: 1, kind: 'solid', colorIndex: 0 }],
+      sceneryProps: [
+        {
+          id: 'mush',
+          typeId: 'w1-mushroom',
+          interaction: 'bouncy',
+          x: 6,
+          y: 1,
+          w: 2.1,
+          h: 2.1,
+          hitW: 1.8,
+          hitH: 1.5,
+          accentColor: '#ef4444',
+          bonusValue: 2,
+        },
+        {
+          id: 'crate',
+          typeId: 'w1-crate',
+          interaction: 'smash',
+          x: 12,
+          y: 1,
+          w: 1.5,
+          h: 1.5,
+          hitW: 1.3,
+          hitH: 1.3,
+          accentColor: '#f59e0b',
+          bonusValue: 3,
+        },
+      ],
+    });
+    const state = createRunnerState(stretch, 3);
+    // Drop onto bouncy mushroom top (y = 2.5)
+    state.x = 6;
+    state.y = 2.6;
+    state.vy = -4;
+    state.grounded = false;
+    const evsBounce = stepRunner(state, stretch, 1 / 30, { jumpHeld: false, jumpJustPressed: false });
+    expect(evsBounce.some((e) => e.type === 'prop-interact' && e.interaction === 'bouncy')).toBe(true);
+    expect(state.vy).toBeGreaterThan(12);
+    expect(state.runStuds).toBe(2);
+
+    // Run into smashable crate at x = 12
+    state.x = 11.4;
+    state.y = 1;
+    state.vy = 0;
+    state.grounded = true;
+    const evsSmash = stepRunner(state, stretch, 1 / 20, { jumpHeld: false, jumpJustPressed: false });
+    expect(evsSmash.some((e) => e.type === 'prop-interact' && e.interaction === 'smash')).toBe(true);
+    expect(state.triggeredPropIds.has('crate')).toBe(true);
+    expect(state.runStuds).toBe(5);
+  });
 });

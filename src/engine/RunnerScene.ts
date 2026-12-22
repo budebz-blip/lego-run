@@ -1,7 +1,14 @@
 import * as THREE from 'three';
 import { WORLD_THEMES } from '../core/curriculum';
 import { PHYSICS_CONSTANTS } from '../core/physics';
-import type { MinifigLoadout, PowerUpKind, RunnerState, RunnerStretch } from '../core/types';
+import { getSceneryPropDef } from '../core/sceneryCatalog';
+import type {
+  MinifigLoadout,
+  PowerUpKind,
+  RunnerState,
+  RunnerStretch,
+  SceneryInteraction,
+} from '../core/types';
 import {
   createBlueCoin,
   createCheckeredFlag,
@@ -229,6 +236,52 @@ function getPipeArrowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createStar3DGeo(): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  const outerR = 0.44;
+  const innerR = 0.21;
+  for (let i = 0; i < 10; i++) {
+    const a = Math.PI / 2 + (i * Math.PI) / 5;
+    const r = i % 2 === 0 ? outerR : innerR;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    if (i === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  }
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.14,
+    bevelEnabled: true,
+    bevelThickness: 0.05,
+    bevelSize: 0.04,
+    bevelSegments: 2,
+  });
+  geo.center();
+  return geo;
+}
+
+function createWing3DGeo(): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0);
+  shape.quadraticCurveTo(0.18, 0.34, 0.48, 0.3);
+  shape.quadraticCurveTo(0.36, 0.14, 0.44, 0.06);
+  shape.quadraticCurveTo(0.32, -0.02, 0.36, -0.1);
+  shape.quadraticCurveTo(0.18, -0.14, 0, -0.08);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.06,
+    bevelEnabled: true,
+    bevelThickness: 0.02,
+    bevelSize: 0.015,
+    bevelSegments: 2,
+  });
+  geo.translate(0, 0, -0.03);
+  return geo;
+}
+
+const sharedPowerStarGeo = createStar3DGeo();
+const sharedPowerWingGeo = createWing3DGeo();
+
 export class RunnerScene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(42, 16 / 9, 1.0, 140);
@@ -238,6 +291,7 @@ export class RunnerScene {
   private readonly fxGroup = new THREE.Group();
   private readonly bgTextureLoader = new THREE.TextureLoader();
   private readonly bgTextureCache = new Map<number, THREE.Texture>();
+  private readonly propSheetCache = new Map<string, THREE.Texture>();
   private readonly bgBackdrop: THREE.Mesh;
   private readonly bgScrim: THREE.Mesh;
   private activeBgTex: THREE.Texture | null = null;
@@ -245,6 +299,8 @@ export class RunnerScene {
   private readonly platformZ = new Map<string, number>();
   private readonly studMeshes = new Map<string, THREE.Object3D>();
   private readonly powerUpMeshes = new Map<string, THREE.Group>();
+  private readonly propMeshes = new Map<string, THREE.Group>();
+  private readonly propBounceTimers = new Map<string, number>();
   private readonly laserMeshes = new Map<number, THREE.Group>();
   private readonly slimeMeshes = new Map<string, THREE.Group>();
   private readonly particles: Particle[] = [];
@@ -363,12 +419,35 @@ export class RunnerScene {
     this.minifig.setLoadout(loadout);
   }
 
+  private loadPropCellTexture(sheetUrl: string, col: number, row: number, onReady: (tex: THREE.Texture) => void): void {
+    const configureCell = (base: THREE.Texture) => {
+      const cell = base.clone();
+      cell.colorSpace = THREE.SRGBColorSpace;
+      cell.repeat.set(1 / 5, 1 / 2);
+      cell.offset.set(col / 5, 1 - (row + 1) / 2);
+      cell.needsUpdate = true;
+      onReady(cell);
+    };
+    const cached = this.propSheetCache.get(sheetUrl);
+    if (cached) {
+      configureCell(cached);
+      return;
+    }
+    this.bgTextureLoader.load(sheetUrl, (loaded) => {
+      loaded.colorSpace = THREE.SRGBColorSpace;
+      this.propSheetCache.set(sheetUrl, loaded);
+      configureCell(loaded);
+    });
+  }
+
   loadStretch(stretch: RunnerStretch): void {
     this.currentStretch = stretch;
     this.platformMeshes.clear();
     this.platformZ.clear();
     this.studMeshes.clear();
     this.powerUpMeshes.clear();
+    this.propMeshes.clear();
+    this.propBounceTimers.clear();
     for (const lm of this.laserMeshes.values()) this.fxGroup.remove(lm);
     this.laserMeshes.clear();
     this.slimeMeshes.clear();
@@ -572,56 +651,194 @@ export class RunnerScene {
       this.studMeshes.set(stud.id, coin);
     }
 
-    // Glowing random power-up pickups (invincibility star, laser blaster, infinite-jump wing gem)
+    // Upgraded glossy crystal-bubble power-ups (3D Super Star, Sci-Fi Plasma Blaster, Flapping Angel Wings)
     for (const pu of stretch.powerUps ?? []) {
       const pg = new THREE.Group();
-      const haloColor =
-        pu.kind === 'invincibility' ? '#fde047' : pu.kind === 'lasers' ? '#f87171' : '#38bdf8';
-      const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.68, 0.08, 10, 24),
-        new THREE.MeshBasicMaterial({ color: haloColor, transparent: true, opacity: 0.78 }),
+      const accent =
+        pu.kind === 'invincibility' ? '#fde047' : pu.kind === 'lasers' ? '#fb7185' : '#38bdf8';
+      const deepColor =
+        pu.kind === 'invincibility' ? '#f59e0b' : pu.kind === 'lasers' ? '#dc2626' : '#0284c7';
+
+      // Soft radiant additive aura glow behind the bubble
+      const glowSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: getGlowOrbTexture(),
+          color: accent,
+          transparent: true,
+          opacity: 0.72,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
       );
+      glowSprite.scale.set(2.25, 2.25, 1);
+      glowSprite.name = 'pu-glow';
+      pg.add(glowSprite);
+
+      // Glossy translucent crystal containment orb
+      const bubble = new THREE.Mesh(
+        new THREE.SphereGeometry(0.76, 22, 16),
+        new THREE.MeshPhysicalMaterial({
+          color: accent,
+          roughness: 0.08,
+          metalness: 0.05,
+          transparent: true,
+          opacity: 0.24,
+          clearcoat: 1,
+          clearcoatRoughness: 0.05,
+          depthWrite: false,
+        }),
+      );
+      pg.add(bubble);
+
+      // Sleek luminous orbital ring
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.79, 0.045, 10, 32),
+        new THREE.MeshBasicMaterial({
+          color: accent,
+          transparent: true,
+          opacity: 0.85,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      halo.rotation.x = Math.PI * 0.24;
       halo.name = 'pu-halo';
       pg.add(halo);
 
-      if (pu.kind === 'invincibility') {
-        const star = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.46),
-          getPlasticMaterial('#facc15', 0.14, 0.6, '#f59e0b', 0.75),
+      // Twin twinkling sparkle orbiters
+      const starTex = getSparkleStarTexture();
+      for (let oi = 0; oi < 2; oi++) {
+        const orb = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: starTex,
+            color: oi === 0 ? '#ffffff' : accent,
+            transparent: true,
+            opacity: 0.95,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
         );
-        pg.add(star);
-      } else if (pu.kind === 'lasers') {
-        const body = new THREE.Mesh(
-          new THREE.BoxGeometry(0.66, 0.34, 0.32),
-          getPlasticMaterial('#ef4444', 0.18, 0.3, '#dc2626', 0.5),
-        );
-        const barrel = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.11, 0.11, 0.34, 10),
-          getPlasticMaterial('#fef08a', 0.12, 0.5, '#facc15', 0.8),
-        );
-        barrel.rotation.z = Math.PI / 2;
-        barrel.position.x = 0.44;
-        pg.add(body, barrel);
-      } else {
-        const wingL = new THREE.Mesh(
-          new THREE.BoxGeometry(0.46, 0.2, 0.14),
-          getPlasticMaterial('#38bdf8', 0.14, 0.2, '#0ea5e9', 0.7),
-        );
-        wingL.position.set(-0.26, 0.08, 0);
-        wingL.rotation.z = 0.42;
-        const wingR = wingL.clone();
-        wingR.position.x = 0.26;
-        wingR.rotation.z = -0.42;
-        const core = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.28),
-          getPlasticMaterial('#e0f2fe', 0.1, 0.15, '#38bdf8', 0.8),
-        );
-        pg.add(wingL, wingR, core);
+        orb.scale.set(0.42, 0.42, 1);
+        orb.name = `pu-orb-${oi}`;
+        pg.add(orb);
       }
 
-      pg.position.set(pu.x, pu.y, 0.56);
+      // Sculpted 3D emblem rotating inside the crystal bubble
+      const emblem = new THREE.Group();
+      emblem.name = 'pu-emblem';
+      if (pu.kind === 'invincibility') {
+        const star = new THREE.Mesh(
+          sharedPowerStarGeo,
+          getPlasticMaterial('#fde047', 0.12, 0.55, '#f59e0b', 0.65),
+        );
+        const eyeMat = getPlasticMaterial('#0f172a', 0.15, 0);
+        const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.13, 0.04), eyeMat);
+        eyeL.position.set(-0.085, 0.04, 0.12);
+        const eyeR = eyeL.clone();
+        eyeR.position.x = 0.085;
+        emblem.add(star, eyeL, eyeR);
+      } else if (pu.kind === 'lasers') {
+        const chassis = new THREE.Mesh(
+          new THREE.BoxGeometry(0.68, 0.28, 0.26),
+          getPlasticMaterial('#ef4444', 0.15, 0.35, deepColor, 0.4),
+        );
+        const topRail = new THREE.Mesh(
+          new THREE.BoxGeometry(0.54, 0.1, 0.2),
+          getPlasticMaterial('#f8fafc', 0.14, 0.25),
+        );
+        topRail.position.set(-0.02, 0.17, 0);
+        const grip = new THREE.Mesh(
+          new THREE.BoxGeometry(0.2, 0.32, 0.2),
+          getPlasticMaterial('#1e293b', 0.25, 0.2),
+        );
+        grip.position.set(-0.2, -0.22, 0);
+        grip.rotation.z = -0.26;
+        const barrel = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.085, 0.1, 0.36, 14),
+          getPlasticMaterial('#cbd5e1', 0.14, 0.7),
+        );
+        barrel.rotation.z = Math.PI / 2;
+        barrel.position.set(0.42, 0.04, 0);
+        const muzzle = new THREE.Mesh(
+          new THREE.TorusGeometry(0.11, 0.032, 8, 16),
+          getPlasticMaterial('#fef08a', 0.1, 0.4, '#facc15', 0.9),
+        );
+        muzzle.rotation.y = Math.PI / 2;
+        muzzle.position.set(0.58, 0.04, 0);
+        const core = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 12, 10),
+          getPlasticMaterial('#38bdf8', 0.08, 0.2, '#7dd3fc', 0.95),
+        );
+        core.position.set(0.08, 0.02, 0.11);
+        emblem.add(chassis, topRail, grip, barrel, muzzle, core);
+      } else {
+        const wingMatL = getPlasticMaterial('#f0f9ff', 0.12, 0.15, '#38bdf8', 0.55);
+        const wingL = new THREE.Mesh(sharedPowerWingGeo, wingMatL);
+        wingL.position.set(-0.1, -0.02, 0);
+        wingL.scale.x = -1;
+        wingL.name = 'pu-wing-l';
+        const wingR = new THREE.Mesh(sharedPowerWingGeo, wingMatL);
+        wingR.position.set(0.1, -0.02, 0);
+        wingR.name = 'pu-wing-r';
+        const gem = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.24, 0),
+          getPlasticMaterial('#38bdf8', 0.08, 0.35, '#0ea5e9', 0.85),
+        );
+        const collar = new THREE.Mesh(
+          new THREE.TorusGeometry(0.19, 0.04, 8, 16),
+          getPlasticMaterial('#fde047', 0.14, 0.6, '#f59e0b', 0.5),
+        );
+        emblem.add(wingL, wingR, gem, collar);
+      }
+      pg.add(emblem);
+
+      pg.position.set(pu.x, pu.y, 0.48);
       this.worldGroup.add(pg);
       this.powerUpMeshes.set(pu.id, pg);
+    }
+
+    // Interactive world-themed 2D scenery props loaded cleanly from batched 5x2 sprite sheets!
+    for (const prop of stretch.sceneryProps ?? []) {
+      const def = getSceneryPropDef(prop.typeId);
+      if (!def) continue;
+      const group = new THREE.Group();
+
+      // Subtle glowing halo behind boost rings/lanterns/windmills/crests so kids spot them instantly
+      if (prop.interaction === 'boost') {
+        const bgGlow = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: getGlowOrbTexture(),
+            color: prop.accentColor,
+            transparent: true,
+            opacity: 0.46,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        bgGlow.scale.set(prop.w * 1.35, prop.h * 1.35, 1);
+        bgGlow.position.set(0, prop.h * 0.5, -0.04);
+        bgGlow.renderOrder = 152;
+        group.add(bgGlow);
+      }
+
+      const mat = new THREE.MeshBasicMaterial({
+        transparent: true,
+        alphaTest: 0.12,
+        depthWrite: false,
+      });
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(prop.w, prop.h), mat);
+      plane.position.set(0, prop.h * 0.5, 0);
+      plane.renderOrder = prop.interaction === 'perch' || prop.interaction === 'bouncy' ? 155 : 165;
+      group.add(plane);
+
+      this.loadPropCellTexture(def.sheet, def.col, def.row, (cellTex) => {
+        mat.map = cellTex;
+        mat.needsUpdate = true;
+      });
+
+      group.position.set(prop.x, prop.y, 0.16);
+      this.worldGroup.add(group);
+      this.propMeshes.set(prop.id, group);
     }
 
     // Distinct LEGO enemy types:
@@ -971,6 +1188,40 @@ export class RunnerScene {
     this.shake(0.18, 0.15);
   }
 
+  /** Juicy themed interaction VFX for bouncy mushrooms/drums, smashed crates/chests, and boost rings! */
+  propInteractEffect(
+    id: string,
+    interaction: SceneryInteraction,
+    x: number,
+    y: number,
+    color: string,
+  ): void {
+    if (interaction === 'bouncy') {
+      this.propBounceTimers.set(id, 0.36);
+      this.spawnFlash(x, y + 0.15, color, 1.85, 0.2);
+      this.spawnRing(x, y + 0.08, 0.58, color, 0.45, 2.8, 0.36, -Math.PI * 0.35);
+      this.sparkleBurst(x, y + 0.2, color, 7, 1.05, 0.5);
+      this.puffBurst(x, y + 0.05, '#ffffff', 4, 1.6, 0.52);
+      this.squashY = 1.24;
+      this.shake(0.14, 0.12);
+    } else if (interaction === 'boost') {
+      this.spawnFlash(x, y, color, 2.35, 0.24);
+      this.spawnRing(x, y, 0.62, color, 0.48, 3.4, 0.42);
+      this.sparkleBurst(x, y, color, 10, 1.25, 0.58);
+      this.sparkleBurst(x, y, '#ffffff', 5, 0.9, 0.4);
+      this.squashY = 1.22;
+      this.shake(0.14, 0.14);
+    } else {
+      // Smash pop (crates, barrels, beach balls, acorns, piñatas, crystals, royal chests!)
+      this.spawnFlash(x, y, '#fef08a', 2.0, 0.2);
+      this.spawnRing(x, y, 0.6, color, 0.42, 2.9, 0.36);
+      this.puffBurst(x, y, '#f8fafc', 4, 1.9, 0.68);
+      this.burst(x, y, color, 9);
+      this.sparkleBurst(x, y + 0.15, '#fde047', 8, 1.15, 0.52);
+      this.shake(0.18, 0.16);
+    }
+  }
+
   /** Molten lava splash fountain + steam clouds when falling into World 5 lava! */
   lavaSplashEffect(x: number, y: number): void {
     this.spawnFlash(x, y + 0.35, '#fb923c', 3.0, 0.28, 0.72);
@@ -1049,7 +1300,7 @@ export class RunnerScene {
     }
   }
 
-  /** Finds the nearest walkable platform directly beneath (x, y) to align feet & contact shadow. */
+  /** Finds the nearest walkable platform or interactive perch directly beneath (x, y) to align feet & contact shadow. */
   private findSupportPlatform(
     state: RunnerState,
     x: number,
@@ -1067,6 +1318,15 @@ export class RunnerScene {
       if (topY <= y + 0.25 && topY > bestTop) {
         bestTop = topY;
         bestZ = this.platformZ.get(p.id) ?? -0.12;
+      }
+    }
+    for (const prop of this.currentStretch.sceneryProps ?? []) {
+      if (prop.interaction !== 'perch' && prop.interaction !== 'bouncy') continue;
+      if (x < prop.x - prop.hitW * 0.5 - 0.25 || x > prop.x + prop.hitW * 0.5 + 0.25) continue;
+      const topY = prop.y + prop.hitH;
+      if (topY <= y + 0.25 && topY > bestTop) {
+        bestTop = topY;
+        bestZ = 0.16;
       }
     }
     return bestTop > -Infinity ? { topY: bestTop, z: bestZ } : null;
@@ -1144,7 +1404,7 @@ export class RunnerScene {
       }
     }
 
-    // Power-up spin, bob & halo pulse
+    // Power-up crystal bubble bob, rotating 3D emblem, flapping wings & orbiting twinkle stars
     for (const pu of this.currentStretch.powerUps ?? []) {
       const pg = this.powerUpMeshes.get(pu.id);
       if (!pg) continue;
@@ -1152,13 +1412,68 @@ export class RunnerScene {
         pg.visible = false;
       } else {
         pg.visible = true;
-        pg.rotation.y = this.time * 2.4 + pu.x * 0.5;
-        pg.position.y = pu.y + Math.sin(this.time * 3.8 + pu.x) * 0.18;
+        pg.position.y = pu.y + Math.sin(this.time * 3.4 + pu.x) * 0.18;
+        const emblem = pg.getObjectByName('pu-emblem');
+        if (emblem) {
+          emblem.rotation.y = this.time * 2.2 + pu.x * 0.5;
+          const wL = emblem.getObjectByName('pu-wing-l');
+          const wR = emblem.getObjectByName('pu-wing-r');
+          if (wL && wR) {
+            const flap = Math.sin(this.time * 10 + pu.x) * 0.32;
+            wL.rotation.z = -flap;
+            wR.rotation.z = flap;
+          }
+        }
         const halo = pg.getObjectByName('pu-halo');
         if (halo) {
-          const hs = 0.94 + Math.sin(this.time * 6.5) * 0.12;
+          halo.rotation.z = this.time * 1.4;
+          const hs = 0.96 + Math.sin(this.time * 5.5) * 0.08;
           halo.scale.set(hs, hs, 1);
         }
+        const glow = pg.getObjectByName('pu-glow');
+        if (glow) {
+          const gs = 2.1 + Math.sin(this.time * 5 + pu.x) * 0.25;
+          glow.scale.set(gs, gs, 1);
+        }
+        for (let oi = 0; oi < 2; oi++) {
+          const orb = pg.getObjectByName(`pu-orb-${oi}`);
+          if (orb) {
+            const a = this.time * 2.8 + oi * Math.PI + pu.x;
+            orb.position.set(Math.cos(a) * 0.86, Math.sin(a * 1.3) * 0.42, Math.sin(a) * 0.35);
+          }
+        }
+      }
+    }
+
+    // Interactive scenery props: bouncy squish pop, floating hover bob, & smashed/boosted fade-out
+    for (const prop of this.currentStretch.sceneryProps ?? []) {
+      const pg = this.propMeshes.get(prop.id);
+      if (!pg) continue;
+      if ((prop.interaction === 'smash' || prop.interaction === 'boost') && state.triggeredPropIds.has(prop.id)) {
+        pg.visible = false;
+        continue;
+      }
+      pg.visible = true;
+      const hoverY = prop.floating ? Math.sin(this.time * 2.6 + prop.x * 0.7) * 0.16 : 0;
+      pg.position.y = prop.y + hoverY;
+
+      const bounceRem = this.propBounceTimers.get(prop.id) ?? 0;
+      if (bounceRem > 0) {
+        const nextRem = Math.max(0, bounceRem - dt);
+        this.propBounceTimers.set(prop.id, nextRem);
+        const t = 1 - nextRem / 0.36;
+        const springWave = Math.sin(t * Math.PI * 2.5) * (1 - t);
+        const sy = 1 - springWave * 0.32;
+        const sx = 1 + springWave * 0.24;
+        pg.scale.set(sx, sy, 1);
+      } else if (prop.interaction === 'bouncy') {
+        const breathe = Math.sin(this.time * 3.2 + prop.x) * 0.035;
+        pg.scale.set(1 - breathe, 1 + breathe, 1);
+      } else if (prop.interaction === 'boost') {
+        const pulse = 1 + Math.sin(this.time * 4.5 + prop.x) * 0.055;
+        pg.scale.set(pulse, pulse, 1);
+      } else {
+        pg.scale.set(1, 1, 1);
       }
     }
 
