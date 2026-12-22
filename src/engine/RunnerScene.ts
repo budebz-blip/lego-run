@@ -150,7 +150,7 @@ export class RunnerScene {
       this.bgBackdrop.visible = false;
       this.bgScrim.visible = false;
       this.bgTextureLoader.load(
-        `/images/backgrounds/world-${stretch.world}.jpg`,
+        `./images/backgrounds/world-${stretch.world}.jpg`,
         (loaded) => {
           this.bgTextureCache.set(stretch.world, loaded);
           applyBgTex(loaded);

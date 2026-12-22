@@ -776,7 +776,7 @@ function renderBackgroundsGallery(): void {
         <strong>Monde ${w} · ${escapeHtml(theme.name)}</strong>
         <button class="dev-btn" data-open-lvl="w${w}-l1">Voir en 3D →</button>
       </div>
-      <img src="/images/backgrounds/world-${w}.jpg" alt="Monde ${w}" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:1px solid #334155;display:block;" />
+      <img src="./images/backgrounds/world-${w}.jpg" alt="Monde ${w}" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:1px solid #334155;display:block;" />
     `;
     card.querySelector('[data-open-lvl]')?.addEventListener('click', () => {
       select({ kind: 'level', levelId: `w${w}-l1`, stretchIndex: 0 });
