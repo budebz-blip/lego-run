@@ -23,13 +23,15 @@ describe('levelGenerator', () => {
     }
   });
 
-  it('keeps every horizontal jump gap comfortably reachable', () => {
+  it('keeps every main-path horizontal jump gap comfortably reachable', () => {
     for (const lvl of ALL_LEVELS) {
       for (const s of lvl.stretches) {
-        const sorted = [...s.platforms].sort((a, b) => a.x - b.x);
-        for (let i = 1; i < sorted.length; i++) {
-          const prev = sorted[i - 1];
-          const curr = sorted[i];
+        const mainPath = [...s.platforms]
+          .filter((p) => (p.tier ?? 'main') === 'main')
+          .sort((a, b) => a.x - b.x);
+        for (let i = 1; i < mainPath.length; i++) {
+          const prev = mainPath[i - 1];
+          const curr = mainPath[i];
           const gap = curr.x - (prev.x + prev.w);
           if (gap > 0) {
             expect(
@@ -39,6 +41,31 @@ describe('levelGenerator', () => {
           }
         }
       }
+    }
+  });
+
+  it('includes frequent optional upper-tier platforms across every level', () => {
+    for (const lvl of ALL_LEVELS) {
+      const upperCount = lvl.stretches.reduce(
+        (sum, s) => sum + s.platforms.filter((p) => p.tier === 'upper').length,
+        0,
+      );
+      expect(upperCount, `Level ${lvl.id} should have optional upper-tier ledges`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('includes Mario Run cave wall-jump shafts in some levels with no bottom spring', () => {
+    const caveStretches = ALL_LEVELS.flatMap((l) =>
+      l.stretches.filter((s) => (s.caveZones?.length ?? 0) > 0),
+    );
+    expect(caveStretches.length).toBeGreaterThan(0);
+    expect(caveStretches.length).toBeLessThan(ALL_LEVELS.length * 3);
+
+    for (const s of caveStretches) {
+      const walls = s.platforms.filter((p) => p.kind === 'wall');
+      expect(walls.length).toBeGreaterThanOrEqual(2);
+      const caveFloor = s.platforms.find((p) => p.id.endsWith('-cave-floor'));
+      expect(caveFloor?.kind).toBe('solid');
     }
   });
 });

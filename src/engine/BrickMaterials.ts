@@ -218,7 +218,7 @@ export function createBrickBlock(
   d: number,
   color: string,
   includeStuds = true,
-  kind: 'solid' | 'spring' | 'moving-x' | 'moving-y' | 'crumble' | 'pipe-base' = 'solid',
+  kind: 'solid' | 'spring' | 'moving-x' | 'moving-y' | 'crumble' | 'pipe-base' | 'wall' = 'solid',
 ): THREE.Group {
   const group = new THREE.Group();
 

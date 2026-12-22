@@ -139,7 +139,9 @@ export type PuzzleSpec =
   | MissingBrickPuzzle
   | WordMatchPuzzle;
 
-export type PlatformKind = 'solid' | 'spring' | 'moving-x' | 'moving-y' | 'crumble' | 'pipe-base';
+export type PlatformKind = 'solid' | 'spring' | 'moving-x' | 'moving-y' | 'crumble' | 'pipe-base' | 'wall';
+
+export type PlatformTier = 'main' | 'upper' | 'wall';
 
 export interface StretchPlatform {
   id: string;
@@ -149,10 +151,19 @@ export interface StretchPlatform {
   h: number;
   kind: PlatformKind;
   colorIndex: number;
+  tier?: PlatformTier;
   moveRange?: number;
   moveSpeed?: number;
   movePhase?: number;
   crumbleDelay?: number;
+}
+
+export interface CaveZone {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface RunnerStud {
@@ -180,6 +191,7 @@ export interface RunnerStretch {
   platforms: StretchPlatform[];
   studs: RunnerStud[];
   slimes: RunnerSlime[];
+  caveZones?: CaveZone[];
   endType: 'pipe' | 'flag';
   endX: number;
   endY: number;
@@ -257,6 +269,10 @@ export interface RunnerState {
   w: number;
   h: number;
   grounded: boolean;
+  facing: 1 | -1;
+  wallSlideDir: -1 | 0 | 1;
+  lastWallDir: -1 | 0 | 1;
+  wallCoyoteTimer: number;
   coyoteTimer: number;
   jumpBufferTimer: number;
   hearts: number;
@@ -276,6 +292,7 @@ export interface RunnerState {
 
 export type RunnerEvent =
   | { type: 'jump' }
+  | { type: 'wall-jump'; x: number; y: number; dir: 1 | -1 }
   | { type: 'spring' }
   | { type: 'stud'; id: string; value: number; x: number; y: number }
   | { type: 'slime-bop'; id: string; value: number; x: number; y: number }

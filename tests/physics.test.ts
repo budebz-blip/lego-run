@@ -174,4 +174,58 @@ describe('physics', () => {
     expect(state.respawnFreezeTimer).toBe(0);
     expect(state.x).toBeGreaterThan(frozenX);
   });
+
+  it('slides slowly down a cave wall and wall-kicks upwards across the shaft without a bottom spring', () => {
+    const stretch = makeStretch({
+      platforms: [
+        { id: 'floor', x: 0, y: 0, w: 10.6, h: 1, kind: 'solid', colorIndex: 0, tier: 'main' },
+        { id: 'left-wall', x: 2.2, y: 3.5, w: 1.6, h: 7.4, kind: 'wall', colorIndex: 3, tier: 'wall' },
+        { id: 'right-wall', x: 7.6, y: 1, w: 1.6, h: 7.6, kind: 'wall', colorIndex: 3, tier: 'wall' },
+        { id: 'exit', x: 9.2, y: 7.6, w: 7.6, h: 1, kind: 'solid', colorIndex: 1, tier: 'main' },
+      ],
+    });
+    const state = createRunnerState(stretch, 3);
+
+    // Run right into the right wall on the cave floor (no spring!)
+    for (let i = 0; i < 120; i++) {
+      stepRunner(state, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    }
+    expect(state.wallSlideDir).toBe(1);
+    expect(state.grounded).toBe(true);
+
+    // Kick up off the wall, then stop tapping briefly to verify slow wall-slide speed
+    const kickEvents = stepRunner(state, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: true });
+    expect(kickEvents.some((e) => e.type === 'wall-jump')).toBe(true);
+    expect(state.facing).toBe(-1);
+
+    let sawWallSlide = false;
+    for (let i = 0; i < 90; i++) {
+      stepRunner(state, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+      if (state.wallSlideDir === -1 && !state.grounded) {
+        sawWallSlide = true;
+        expect(state.vy).toBeGreaterThanOrEqual(PHYSICS_CONSTANTS.wallSlideMaxFallSpeed - 0.01);
+      }
+    }
+    expect(sawWallSlide).toBe(true);
+
+    // Now tap whenever touching a wall to climb cleanly out onto the top exit terrace!
+    const state2 = createRunnerState(stretch, 3);
+    let wallJumps = 0;
+    let reachedTop = false;
+    for (let i = 0; i < 600; i++) {
+      const shouldKick = state2.wallSlideDir !== 0;
+      const evs = stepRunner(state2, stretch, 1 / 60, {
+        jumpHeld: false,
+        jumpJustPressed: shouldKick,
+      });
+      if (evs.some((e) => e.type === 'wall-jump')) wallJumps++;
+      if (state2.x >= 9.2 && state2.y >= 8.5) {
+        reachedTop = true;
+        break;
+      }
+    }
+    expect(wallJumps).toBeGreaterThanOrEqual(3);
+    expect(reachedTop).toBe(true);
+    expect(state2.facing).toBe(1);
+  });
 });

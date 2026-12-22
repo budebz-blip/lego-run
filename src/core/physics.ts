@@ -12,6 +12,10 @@ export const PHYSICS_CONSTANTS = {
   jumpVelocity: 11.8,
   springVelocity: 16.5,
   bopVelocity: 10.6,
+  wallSlideMaxFallSpeed: -2.4,
+  wallJumpVelocityY: 12.8,
+  wallJumpVelocityX: 7.4,
+  wallCoyoteTime: 0.16,
   jumpCutFactor: 0.48,
   coyoteTime: 0.1,
   jumpBufferTime: 0.12,
@@ -72,6 +76,10 @@ export function createRunnerState(
     w: PHYSICS_CONSTANTS.playerWidth,
     h: PHYSICS_CONSTANTS.playerHeight,
     grounded: true,
+    facing: 1,
+    wallSlideDir: 0,
+    lastWallDir: 0,
+    wallCoyoteTimer: 0,
     coyoteTimer: PHYSICS_CONSTANTS.coyoteTime,
     jumpBufferTimer: 0,
     hearts: initialHearts,
@@ -145,7 +153,7 @@ export function stepRunner(
     }
   }
 
-  // Update invulnerability & jump buffer timers
+  // Update invulnerability & jump/wall buffers
   if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
   if (input.jumpJustPressed) {
     state.jumpBufferTimer = PHYSICS_CONSTANTS.jumpBufferTime;
@@ -159,33 +167,64 @@ export function stepRunner(
     state.coyoteTimer = Math.max(0, state.coyoteTimer - dt);
   }
 
-  // Execute buffered jump if grounded or within coyote window
-  if (state.jumpBufferTimer > 0 && state.coyoteTimer > 0) {
+  if (state.wallSlideDir !== 0) {
+    state.wallCoyoteTimer = PHYSICS_CONSTANTS.wallCoyoteTime;
+    state.lastWallDir = state.wallSlideDir;
+  } else {
+    state.wallCoyoteTimer = Math.max(0, state.wallCoyoteTimer - dt);
+  }
+
+  // Execute buffered jump: prioritize wall-kick when pressing against a wall (even on cave floor!)
+  // or within wall-coyote window so Mario Run wall climbing feels crisp and forgiving.
+  const canWallKick =
+    state.jumpBufferTimer > 0 && (state.wallSlideDir !== 0 || (!state.grounded && state.wallCoyoteTimer > 0 && state.lastWallDir !== 0));
+
+  if (canWallKick) {
+    const wallDir = (state.wallSlideDir !== 0 ? state.wallSlideDir : state.lastWallDir) as 1 | -1;
+    const kickDir = (-wallDir) as 1 | -1;
+    state.facing = kickDir;
+    state.vx = kickDir * PHYSICS_CONSTANTS.wallJumpVelocityX;
+    state.vy = PHYSICS_CONSTANTS.wallJumpVelocityY;
+    state.grounded = false;
+    state.coyoteTimer = 0;
+    state.wallSlideDir = 0;
+    state.wallCoyoteTimer = 0;
+    state.jumpBufferTimer = 0;
+    events.push({ type: 'wall-jump', x: state.x, y: state.y + state.h * 0.4, dir: kickDir });
+  } else if (state.jumpBufferTimer > 0 && state.coyoteTimer > 0) {
     state.vy = PHYSICS_CONSTANTS.jumpVelocity;
+    state.vx = state.facing * PHYSICS_CONSTANTS.runSpeed;
     state.grounded = false;
     state.coyoteTimer = 0;
     state.jumpBufferTimer = 0;
     events.push({ type: 'jump' });
   }
 
-  // Variable jump height cut when player releases tap early
-  if (!input.jumpHeld && state.vy > PHYSICS_CONSTANTS.jumpVelocity * PHYSICS_CONSTANTS.jumpCutFactor) {
+  // Variable jump height cut when player releases tap early (skip on fast wall-kicks so quick taps always climb!)
+  const isWallKickArc = Math.abs(state.vx) > PHYSICS_CONSTANTS.runSpeed + 0.05;
+  if (!isWallKickArc && !input.jumpHeld && state.vy > PHYSICS_CONSTANTS.jumpVelocity * PHYSICS_CONSTANTS.jumpCutFactor) {
     state.vy *= 0.86;
   }
 
-  // Horizontal auto-run + gravity
+  // Horizontal movement + gravity
+  const prevX = state.x;
   const prevY = state.y;
-  state.vx = PHYSICS_CONSTANTS.runSpeed;
+  if (state.grounded) {
+    state.vx = state.facing * PHYSICS_CONSTANTS.runSpeed;
+  } else if (!isWallKickArc) {
+    state.vx = state.facing * PHYSICS_CONSTANTS.runSpeed;
+  }
   state.vy += PHYSICS_CONSTANTS.gravity * dt;
   state.x += state.vx * dt;
   state.y += state.vy * dt;
 
-  // Platform top collisions (forgiving one-way top surfaces for smooth side-scroll feel)
+  // Platform collisions
   const halfW = state.w * 0.45;
-  const pLeft = state.x - halfW;
-  const pRight = state.x + halfW;
+  let pLeft = state.x - halfW;
+  let pRight = state.x + halfW;
   let landed = false;
 
+  // 1) Solid top surfaces (forgiving one-way tops on regular platforms, solid rims on walls)
   for (const p of stretch.platforms) {
     const ap = state.platforms[p.id];
     if (ap.crumbleState === 'fallen') continue;
@@ -210,11 +249,16 @@ export function stepRunner(
         landed = false;
       } else {
         state.vy = 0;
+        if (p.kind === 'wall') {
+          // Exiting over the top rim of a cave wall always resumes forward auto-run!
+          state.facing = 1;
+          state.vx = PHYSICS_CONSTANTS.runSpeed;
+        }
         if (p.kind === 'crumble' && ap.crumbleState === 'idle') {
           ap.crumbleState = 'shaking';
           ap.crumbleTimer = 0;
         }
-        if (p.kind === 'solid' || p.kind === 'pipe-base') {
+        if (p.kind === 'solid' || p.kind === 'pipe-base' || p.kind === 'wall') {
           // Always anchor respawn far enough from the platform's right-edge gap!
           const maxSafeX = Math.max(
             ap.x + 0.9,
@@ -229,6 +273,52 @@ export function stepRunner(
     }
   }
   state.grounded = landed;
+
+  // 2) Solid vertical side collisions against 'wall' platforms (enables wall-slide & wall-kick!)
+  state.wallSlideDir = 0;
+  pLeft = state.x - halfW;
+  pRight = state.x + halfW;
+  for (const p of stretch.platforms) {
+    if (p.kind !== 'wall') continue;
+    const ap = state.platforms[p.id];
+    const wallLeft = ap.x;
+    const wallRight = ap.x + p.w;
+    const wallBottom = ap.y;
+    const wallTop = ap.y + p.h;
+
+    const overlapsY = state.y < wallTop - 0.14 && state.y + state.h > wallBottom + 0.06;
+    if (!overlapsY) continue;
+
+    // Moving right into the wall's left face
+    if (state.vx >= 0 && prevX + halfW <= wallLeft + 0.18 && pRight >= wallLeft) {
+      state.x = wallLeft - halfW;
+      pLeft = state.x - halfW;
+      pRight = state.x + halfW;
+      state.wallSlideDir = 1;
+      state.lastWallDir = 1;
+      state.wallCoyoteTimer = PHYSICS_CONSTANTS.wallCoyoteTime;
+      state.vx = 0;
+      if (!state.grounded && state.vy < PHYSICS_CONSTANTS.wallSlideMaxFallSpeed) {
+        state.vy = PHYSICS_CONSTANTS.wallSlideMaxFallSpeed;
+      }
+      break;
+    }
+
+    // Moving left into the wall's right face
+    if (state.vx <= 0 && prevX - halfW >= wallRight - 0.18 && pLeft <= wallRight) {
+      state.x = wallRight + halfW;
+      pLeft = state.x - halfW;
+      pRight = state.x + halfW;
+      state.wallSlideDir = -1;
+      state.lastWallDir = -1;
+      state.wallCoyoteTimer = PHYSICS_CONSTANTS.wallCoyoteTime;
+      state.vx = 0;
+      if (!state.grounded && state.vy < PHYSICS_CONSTANTS.wallSlideMaxFallSpeed) {
+        state.vy = PHYSICS_CONSTANTS.wallSlideMaxFallSpeed;
+      }
+      break;
+    }
+  }
 
   // Collect golden studs
   const playerCenterY = state.y + state.h * 0.5;
@@ -303,6 +393,10 @@ export function stepRunner(
     state.y = state.lastSafeY;
     state.vx = 0;
     state.vy = 0;
+    state.facing = 1;
+    state.wallSlideDir = 0;
+    state.lastWallDir = 0;
+    state.wallCoyoteTimer = 0;
     state.invulnTimer = PHYSICS_CONSTANTS.respawnCountdownDuration + 0.9;
     state.respawnFreezeTimer = PHYSICS_CONSTANTS.respawnCountdownDuration;
     state.grounded = true;

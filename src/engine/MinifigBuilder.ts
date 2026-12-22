@@ -11,7 +11,7 @@ import {
   buildHeadAccessory,
 } from './MinifigAccessories';
 
-export type MinifigPose = 'idle' | 'run' | 'jump' | 'pipe-in' | 'pipe-out' | 'cheer' | 'tilt';
+export type MinifigPose = 'idle' | 'run' | 'jump' | 'wall-slide' | 'pipe-in' | 'pipe-out' | 'cheer' | 'tilt';
 
 export interface MinifigController {
   group: THREE.Group;
@@ -585,6 +585,12 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
       rightLegPivot.rotation.x = -0.48;
       leftArmPivot.rotation.x = -2.1;
       rightArmPivot.rotation.x = -2.1;
+    } else if (pose === 'wall-slide') {
+      leftLegPivot.rotation.x = 0.55;
+      rightLegPivot.rotation.x = -0.18;
+      leftArmPivot.rotation.x = -1.75;
+      rightArmPivot.rotation.x = -0.65;
+      headPivot.rotation.z = 0.08;
     } else if (pose === 'cheer') {
       const hop = Math.abs(Math.sin(poseTimer * 10));
       bodyRoot.position.y = hop * 0.32;

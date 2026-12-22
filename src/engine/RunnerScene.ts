@@ -55,6 +55,7 @@ export class RunnerScene {
   private endProp: THREE.Group | null = null;
   private currentStretch: RunnerStretch | null = null;
   private time = 0;
+  private wallSlidePuffTimer = 0;
 
   constructor(initialLoadout: MinifigLoadout) {
     this.camera.position.set(4, 5.2, 16.5);
@@ -169,14 +170,31 @@ export class RunnerScene {
       this.worldGroup.add(introPipe);
     }
 
-    // Brick platforms
+    // Cave backdrops behind vertical wall-jump chimneys
+    if (stretch.caveZones) {
+      const caveMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
+      const rimMat = getPlasticMaterial('#334155', 0.65, 0.08);
+      for (const cz of stretch.caveZones) {
+        const back = new THREE.Mesh(new THREE.BoxGeometry(cz.w, cz.h, 0.6), caveMat);
+        back.position.set(cz.x + cz.w / 2, cz.y + cz.h / 2, -1.75);
+        this.worldGroup.add(back);
+
+        // Subtle stone frame rails along the back of the chimney
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(cz.w + 0.5, 0.35, 0.7), rimMat);
+        rail.position.set(cz.x + cz.w / 2, cz.y + cz.h + 0.1, -1.65);
+        this.worldGroup.add(rail);
+      }
+    }
+
+    // Brick platforms (and cave walls)
     for (const p of stretch.platforms) {
       let color = theme.platformColors[p.colorIndex % theme.platformColors.length];
       if (p.kind === 'spring') color = '#facc15';
       else if (p.kind === 'crumble') color = '#b45309';
       else if (p.kind === 'moving-y' || p.kind === 'moving-x') color = '#0ea5e9';
+      else if (p.kind === 'wall') color = '#475569';
 
-      const block = createBrickBlock(p.w, p.h, 2.8, color, true, p.kind);
+      const block = createBrickBlock(p.w, p.h, 2.8, color, p.kind !== 'wall', p.kind);
       if (p.kind === 'spring') {
         const pad = new THREE.Mesh(
           new THREE.BoxGeometry(p.w * 0.72, 0.24, 2.0),
@@ -189,6 +207,16 @@ export class RunnerScene {
           const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.22, 12), coilMat);
           coil.position.set(cx, p.h / 2 + 0.11, 0);
           block.add(coil);
+        }
+      } else if (p.kind === 'wall') {
+        // Subtle glowing cyan chevron signifiers along the front face of the climbable cave wall
+        const chevMat = getPlasticMaterial('#38bdf8', 0.25, 0.1, '#0ea5e9', 0.45);
+        const steps = Math.max(2, Math.floor(p.h / 2.2));
+        for (let i = 0; i < steps; i++) {
+          const cy = -p.h / 2 + 1.1 + i * ((p.h - 2.2) / Math.max(1, steps - 1));
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.5, 4), chevMat);
+          cone.position.set(0, cy, 1.44);
+          block.add(cone);
         }
       }
       block.position.set(p.x + p.w / 2, p.y + p.h / 2, 0);
@@ -360,10 +388,27 @@ export class RunnerScene {
       this.minifig.setPose('pipe-in');
     } else {
       this.minifig.group.position.set(state.x, state.y, 0);
-      this.minifig.group.rotation.y = Math.PI / 2;
+      const isWallSliding = state.wallSlideDir !== 0 && !state.grounded;
+      this.minifig.group.rotation.y =
+        state.facing === 1 ? Math.PI / 2 : -Math.PI / 2;
       this.minifig.setPose(
-        state.respawnFreezeTimer > 0 ? 'idle' : state.grounded ? 'run' : 'jump',
+        state.respawnFreezeTimer > 0
+          ? 'idle'
+          : isWallSliding
+            ? 'wall-slide'
+            : state.grounded
+              ? 'run'
+              : 'jump',
       );
+      if (isWallSliding) {
+        this.wallSlidePuffTimer -= dt;
+        if (this.wallSlidePuffTimer <= 0) {
+          this.wallSlidePuffTimer = 0.085;
+          this.burst(state.x + state.wallSlideDir * 0.34, state.y + 0.9, '#e2e8f0', 2);
+        }
+      } else {
+        this.wallSlidePuffTimer = 0;
+      }
     }
     this.minifig.group.visible =
       state.respawnFreezeTimer > 0 ||
@@ -372,13 +417,16 @@ export class RunnerScene {
     this.minifig.update(dt);
 
     // Smooth look-ahead side-view 2.5D camera: zoomed out so more world is visible,
-    // with baseline platforms anchored at ~1/3 up from the bottom of the screen!
+    // and smoothly centers + tracks higher during vertical cave wall-jump climbs.
     if (followCamera) {
       const portrait = this.camera.aspect < 0.85;
-      const targetCamZ = portrait ? 29.0 : 22.0;
-      const targetCamX = state.x + (portrait ? 4.2 : 5.2);
+      const inVerticalClimb = state.wallSlideDir !== 0 || state.y > 4.2;
+      const targetCamZ = portrait ? (inVerticalClimb ? 31.5 : 29.0) : inVerticalClimb ? 24.5 : 22.0;
+      const lookAhead = inVerticalClimb ? (portrait ? 1.5 : 1.8) : portrait ? 4.2 : 5.2;
+      const targetCamX = state.x + lookAhead;
       const lookOffset = portrait ? 5.0 : 3.2;
-      const targetLookY = lookOffset + Math.max(0, state.y - 1.0) * 0.42;
+      const verticalGain = inVerticalClimb ? 0.72 : 0.45;
+      const targetLookY = lookOffset + Math.max(0, state.y - 1.0) * verticalGain;
       const targetCamY = targetLookY + 1.4;
       this.camera.position.x += (targetCamX - this.camera.position.x) * Math.min(1, dt * 6);
       this.camera.position.y += (targetCamY - this.camera.position.y) * Math.min(1, dt * 4);
