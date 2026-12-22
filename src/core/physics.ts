@@ -10,6 +10,8 @@ export const PHYSICS_CONSTANTS = {
   runSpeed: 6.2,
   gravity: -28.0,
   jumpVelocity: 11.8,
+  doubleJumpVelocity: 11.2,
+  maxAirJumps: 1,
   springVelocity: 16.5,
   bopVelocity: 10.6,
   wallSlideMaxFallSpeed: -2.4,
@@ -82,6 +84,7 @@ export function createRunnerState(
     wallCoyoteTimer: 0,
     coyoteTimer: PHYSICS_CONSTANTS.coyoteTime,
     jumpBufferTimer: 0,
+    airJumpsLeft: PHYSICS_CONSTANTS.maxAirJumps,
     hearts: initialHearts,
     maxHearts: PHYSICS_CONSTANTS.maxHearts,
     invulnTimer: 0,
@@ -190,6 +193,7 @@ export function stepRunner(
     state.wallSlideDir = 0;
     state.wallCoyoteTimer = 0;
     state.jumpBufferTimer = 0;
+    state.airJumpsLeft = PHYSICS_CONSTANTS.maxAirJumps;
     events.push({ type: 'wall-jump', x: state.x, y: state.y + state.h * 0.4, dir: kickDir });
   } else if (state.jumpBufferTimer > 0 && state.coyoteTimer > 0) {
     state.vy = PHYSICS_CONSTANTS.jumpVelocity;
@@ -198,6 +202,11 @@ export function stepRunner(
     state.coyoteTimer = 0;
     state.jumpBufferTimer = 0;
     events.push({ type: 'jump' });
+  } else if (input.jumpJustPressed && !state.grounded && state.airJumpsLeft > 0) {
+    state.vy = PHYSICS_CONSTANTS.doubleJumpVelocity;
+    state.airJumpsLeft -= 1;
+    state.jumpBufferTimer = 0;
+    events.push({ type: 'double-jump', x: state.x, y: state.y });
   }
 
   // Variable jump height cut when player releases tap early (skip on fast wall-kicks so quick taps always climb!)
@@ -240,6 +249,7 @@ export function stepRunner(
     if (overlapsX && wasAbove && nowAtOrBelow) {
       state.y = topY;
       landed = true;
+      state.airJumpsLeft = PHYSICS_CONSTANTS.maxAirJumps;
 
       if (p.kind === 'spring') {
         state.vy = PHYSICS_CONSTANTS.springVelocity;
@@ -364,6 +374,7 @@ export function stepRunner(
         s.squishTimer = 0;
         state.vy = PHYSICS_CONSTANTS.bopVelocity;
         state.grounded = false;
+        state.airJumpsLeft = PHYSICS_CONSTANTS.maxAirJumps;
         state.runStuds += 5;
         events.push({ type: 'slime-bop', id: s.id, value: 5, x: s.x, y: slimeTop });
       } else if (state.invulnTimer <= 0) {
@@ -397,6 +408,7 @@ export function stepRunner(
     state.wallSlideDir = 0;
     state.lastWallDir = 0;
     state.wallCoyoteTimer = 0;
+    state.airJumpsLeft = PHYSICS_CONSTANTS.maxAirJumps;
     state.invulnTimer = PHYSICS_CONSTANTS.respawnCountdownDuration + 0.9;
     state.respawnFreezeTimer = PHYSICS_CONSTANTS.respawnCountdownDuration;
     state.grounded = true;

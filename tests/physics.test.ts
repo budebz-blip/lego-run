@@ -228,4 +228,44 @@ describe('physics', () => {
     expect(reachedTop).toBe(true);
     expect(state2.facing).toBe(1);
   });
+
+  it('supports a single mid-air double jump and resets on landing', () => {
+    const stretch = makeStretch({
+      platforms: [{ id: 'ground', x: 0, y: 0, w: 40, h: 1, kind: 'solid', colorIndex: 0 }],
+    });
+    const state = createRunnerState(stretch, 3);
+    expect(state.airJumpsLeft).toBe(1);
+
+    // 1) Normal ground jump keeps air jump ready
+    const e1 = stepRunner(state, stretch, 1 / 60, { jumpHeld: true, jumpJustPressed: true });
+    expect(e1.some((e) => e.type === 'jump')).toBe(true);
+    expect(state.airJumpsLeft).toBe(1);
+
+    // Advance a few frames mid-air
+    for (let i = 0; i < 10; i++) {
+      stepRunner(state, stretch, 1 / 60, { jumpHeld: true, jumpJustPressed: false });
+    }
+    expect(state.grounded).toBe(false);
+
+    // 2) Second tap mid-air triggers double jump and consumes airJumpsLeft
+    const e2 = stepRunner(state, stretch, 1 / 60, { jumpHeld: true, jumpJustPressed: true });
+    expect(e2.some((e) => e.type === 'double-jump')).toBe(true);
+    expect(state.airJumpsLeft).toBe(0);
+    expect(state.vy).toBeCloseTo(
+      PHYSICS_CONSTANTS.doubleJumpVelocity + PHYSICS_CONSTANTS.gravity * (1 / 60),
+      2,
+    );
+
+    // 3) Third tap mid-air does NOT trigger another jump
+    const e3 = stepRunner(state, stretch, 1 / 60, { jumpHeld: true, jumpJustPressed: true });
+    expect(e3.some((e) => e.type === 'double-jump' || e.type === 'jump')).toBe(false);
+
+    // 4) Landing restores airJumpsLeft
+    for (let i = 0; i < 120; i++) {
+      stepRunner(state, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+      if (state.grounded) break;
+    }
+    expect(state.grounded).toBe(true);
+    expect(state.airJumpsLeft).toBe(1);
+  });
 });

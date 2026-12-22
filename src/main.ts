@@ -487,6 +487,8 @@ function loop(ts: number): void {
           levelEarnedStuds += ev.value;
           saveState({ ...save, studs: save.studs + ev.value });
           scenes.runnerScene.stompEffect(ev.x, ev.y, '#a855f7');
+        } else if (ev.type === 'double-jump') {
+          scenes.runnerScene.burst(ev.x, ev.y + 0.1, '#bae6fd', 8);
         } else if (ev.type === 'wall-jump') {
           scenes.runnerScene.burst(ev.x, ev.y, '#e2e8f0', 7);
           scenes.runnerScene.shake(0.14, 0.14);

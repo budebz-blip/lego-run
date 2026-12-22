@@ -275,6 +275,7 @@ export interface RunnerState {
   wallCoyoteTimer: number;
   coyoteTimer: number;
   jumpBufferTimer: number;
+  airJumpsLeft: number;
   hearts: number;
   maxHearts: number;
   invulnTimer: number;
@@ -292,6 +293,7 @@ export interface RunnerState {
 
 export type RunnerEvent =
   | { type: 'jump' }
+  | { type: 'double-jump'; x: number; y: number }
   | { type: 'wall-jump'; x: number; y: number; dir: 1 | -1 }
   | { type: 'spring' }
   | { type: 'stud'; id: string; value: number; x: number; y: number }
