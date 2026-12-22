@@ -206,7 +206,7 @@ export class RunnerScene {
     }
   }
 
-  sync(state: RunnerState, dt: number, pipeDiveProgress = 0): void {
+  sync(state: RunnerState, dt: number, pipeDiveProgress = 0, followCamera = true): void {
     this.time += dt;
     if (!this.currentStretch) return;
 
@@ -268,12 +268,14 @@ export class RunnerScene {
       state.invulnTimer <= 0 || Math.floor(state.invulnTimer * 16) % 2 === 0;
     this.minifig.update(dt);
 
-    // Smooth look-ahead side-view 2.5D camera
-    const targetCamX = state.x + 4.4;
-    const targetCamY = Math.max(3.6, state.y + 3.0);
-    this.camera.position.x += (targetCamX - this.camera.position.x) * Math.min(1, dt * 6);
-    this.camera.position.y += (targetCamY - this.camera.position.y) * Math.min(1, dt * 4);
-    this.camera.lookAt(this.camera.position.x + 0.6, this.camera.position.y - 2.3, 0);
+    // Smooth look-ahead side-view 2.5D camera (skipped when dev view OrbitControls owns the camera)
+    if (followCamera) {
+      const targetCamX = state.x + 4.4;
+      const targetCamY = Math.max(3.6, state.y + 3.0);
+      this.camera.position.x += (targetCamX - this.camera.position.x) * Math.min(1, dt * 6);
+      this.camera.position.y += (targetCamY - this.camera.position.y) * Math.min(1, dt * 4);
+      this.camera.lookAt(this.camera.position.x + 0.6, this.camera.position.y - 2.3, 0);
+    }
 
     // Update particles
     for (let i = this.particles.length - 1; i >= 0; i--) {

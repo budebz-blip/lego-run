@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { MINIFIG_CATALOG, STARTER_LOADOUT } from '../core/catalog';
 import { getSilentHintMode, getSyllableTintEnabled, WORLD_THEMES } from '../core/curriculum';
+import { ALL_LEVELS, getLevel } from '../core/levelGenerator';
+import { createRunnerState, getPlatformPositionAt } from '../core/physics';
 import { generatePuzzle } from '../core/puzzleGenerator';
 import type {
   MinifigLoadout,
@@ -22,6 +25,7 @@ import {
 } from '../engine/BrickMaterials';
 import { createMinifig, type MinifigPose } from '../engine/MinifigBuilder';
 import { PuzzleRoomScene } from '../engine/PuzzleRoomScene';
+import { RunnerScene } from '../engine/RunnerScene';
 import { renderPuzzleOverlay } from '../ui/PuzzleOverlay';
 import { escapeHtml, renderFrenchWordHtml } from '../ui/wordMarkup';
 import '../styles/main.css';
@@ -35,6 +39,7 @@ type Selection =
   | { kind: 'part'; partId: string }
   | { kind: 'room'; world: WorldId }
   | { kind: 'props' }
+  | { kind: 'level'; levelId: string; stretchIndex: 0 | 1 | 2 }
   | { kind: 'puzzle'; puzzleType: PuzzleType; world: WorldId };
 
 const PUZZLE_META: { type: PuzzleType; label: string; desc: string }[] = [
@@ -86,7 +91,7 @@ const searchEl = document.getElementById('dev-search') as HTMLInputElement;
 let current: Selection = { kind: 'part', partId: 'hair-none' };
 let filterText = '';
 let activeCleanup: (() => void) | null = null;
-const collapsed = new Set<string>(['parts-shirt', 'parts-pants', 'parts-accessory', 'pz-read-to-picture', 'pz-picture-to-word', 'pz-grapheme-scramble', 'pz-syllable-builder', 'pz-missing-brick', 'pz-word-match']);
+const collapsed = new Set<string>(['parts-shirt', 'parts-pants', 'parts-accessory', 'lvl-w2', 'lvl-w3', 'lvl-w4', 'lvl-w5', 'lvl-w6', 'pz-read-to-picture', 'pz-picture-to-word', 'pz-grapheme-scramble', 'pz-syllable-builder', 'pz-missing-brick', 'pz-word-match']);
 // Keep worlds collapsed except world 1 for tidy initial tree
 for (const w of [2, 3, 4, 5, 6]) collapsed.add(`words-w${w}`);
 
@@ -107,6 +112,10 @@ function selKey(s: Selection): string {
       return `part:${s.partId}`;
     case 'room':
       return `room:${s.world}`;
+    case 'props':
+      return 'props';
+    case 'level':
+      return `level:${s.levelId}:${s.stretchIndex}`;
     case 'puzzle':
       return `puzzle:${s.puzzleType}:${s.world}`;
     default:
@@ -261,6 +270,49 @@ function renderTree(): void {
 
   pzRoot.appendChild(pzChildren);
   treeEl.appendChild(pzRoot);
+
+  // ==================== ROOT 3: NIVEAUX 3D ====================
+  const levelsRoot = document.createElement('div');
+  levelsRoot.className = 'tree-root';
+  levelsRoot.appendChild(makeToggle('root-levels', 'NIVEAUX 3D', ALL_LEVELS.length));
+
+  const levelsChildren = document.createElement('div');
+  levelsChildren.className = `tree-children${!filterText && collapsed.has('root-levels') ? ' collapsed' : ''}`;
+
+  for (const w of WORLDS) {
+    const wLevels = ALL_LEVELS.filter(
+      (l) => l.world === w && (matches(l.title) || matches(l.id) || matches(`monde ${w}`) || matches('niveau level')),
+    );
+    if (filterText && wLevels.length === 0) continue;
+    const wg = document.createElement('div');
+    wg.className = 'tree-group';
+    wg.appendChild(makeToggle(`lvl-w${w}`, `Monde ${w} · ${WORLD_THEMES[w].name}`, wLevels.length));
+    const wc = document.createElement('div');
+    wc.className = `tree-children${!filterText && collapsed.has(`lvl-w${w}`) ? ' collapsed' : ''}`;
+    for (const lvl of wLevels) {
+      const lg = document.createElement('div');
+      lg.appendChild(makeToggle(`lvl-${lvl.id}`, `Niveau ${lvl.levelNumber}`, 3));
+      const lc = document.createElement('div');
+      lc.className = `tree-children${!filterText && collapsed.has(`lvl-${lvl.id}`) ? ' collapsed' : ''}`;
+      for (const sIdx of [0, 1, 2] as const) {
+        const endLabel = lvl.stretches[sIdx].endType === 'pipe' ? 'Tuyau' : 'Drapeau';
+        lc.appendChild(
+          makeLeaf(
+            `Parcours ${sIdx + 1} → ${endLabel}`,
+            { kind: 'level', levelId: lvl.id, stretchIndex: sIdx },
+            WORLD_THEMES[w].accentColor,
+          ),
+        );
+      }
+      lg.appendChild(lc);
+      wc.appendChild(lg);
+    }
+    wg.appendChild(wc);
+    levelsChildren.appendChild(wg);
+  }
+
+  levelsRoot.appendChild(levelsChildren);
+  treeEl.appendChild(levelsRoot);
 }
 
 function mount3DRenderer(
@@ -743,6 +795,213 @@ function renderPuzzleInspector(puzzleType: PuzzleType, world: WorldId): void {
   mountNewPuzzle();
 }
 
+function renderLevelInspector(levelId: string, stretchIndex: 0 | 1 | 2): void {
+  const level = getLevel(levelId);
+  const stretch = level.stretches[stretchIndex];
+  const minX = Math.min(...stretch.platforms.map((p) => p.x));
+  const maxX = Math.max(...stretch.platforms.map((p) => p.x + p.w), stretch.endX + 2);
+  const midX = (minX + maxX) / 2;
+  const spanX = maxX - minX;
+
+  let animating = true;
+  const state = createRunnerState(stretch, 3);
+
+  mainEl.innerHTML = `
+    <div class="dev-header">
+      <div>
+        <h1>${escapeHtml(level.title)} — Parcours ${stretchIndex + 1}/3</h1>
+        <p>${stretch.platforms.length} plateformes · ${stretch.studs.length} pièces · ${stretch.slimes.length} slimes · fin: <strong>${stretch.endType === 'pipe' ? 'Tuyau' : 'Drapeau'}</strong> · longueur: ${spanX.toFixed(0)} u</p>
+      </div>
+      <div class="dev-toolbar">
+        ${([0, 1, 2] as const)
+          .map(
+            (i) =>
+              `<button class="dev-btn${i === stretchIndex ? ' active' : ''}" data-stretch="${i}">P${i + 1}</button>`,
+          )
+          .join('')}
+        <button class="dev-btn" id="btn-cam-start">Début</button>
+        <button class="dev-btn" id="btn-cam-mid">Milieu</button>
+        <button class="dev-btn" id="btn-cam-end">Fin</button>
+        <button class="dev-btn" id="btn-cam-all">Tout voir</button>
+        <button class="dev-btn amber" id="btn-lvl-anim">Anim: ON</button>
+      </div>
+    </div>
+    <div class="dev-card" id="level-stage"></div>
+    <div class="dev-card" style="padding:12px 16px;font-size:13px;color:#cbd5e1;">
+      <strong>Contrôles libres :</strong>
+      Clic gauche = déplacer (pan) · Clic droit / Shift+clic = orbiter · Molette = zoom ·
+      <strong>WASD / Flèches</strong> = voler · <strong>Q/E</strong> = zoom
+    </div>
+  `;
+
+  mainEl.querySelectorAll<HTMLButtonElement>('[data-stretch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      select({
+        kind: 'level',
+        levelId,
+        stretchIndex: Number(btn.dataset.stretch) as 0 | 1 | 2,
+      });
+    });
+  });
+
+  const stage = mainEl.querySelector<HTMLElement>('#level-stage')!;
+  const wrap = document.createElement('div');
+  wrap.className = 'dev-3d-wrap';
+  wrap.style.height = 'min(64vh, 560px)';
+  const canvas = document.createElement('canvas');
+  wrap.appendChild(canvas);
+  const hint = document.createElement('div');
+  hint.className = 'dev-3d-hint';
+  hint.textContent = 'Déplace-toi librement dans tout le niveau 3D';
+  wrap.appendChild(hint);
+  stage.appendChild(wrap);
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  const runner = new RunnerScene(STARTER_LOADOUT);
+  applyStudioEnvironment(renderer, runner.scene);
+  runner.loadStretch(stretch);
+
+  const r0 = wrap.getBoundingClientRect();
+  const initW = Math.max(320, Math.floor(r0.width));
+  const initH = Math.max(260, Math.floor(r0.height));
+  renderer.setSize(initW, initH, false);
+  runner.camera.aspect = initW / initH;
+  runner.camera.far = 260;
+  runner.camera.updateProjectionMatrix();
+
+  const controls = new OrbitControls(runner.camera, canvas);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.minDistance = 4;
+  controls.maxDistance = 120;
+  controls.mouseButtons = {
+    LEFT: THREE.MOUSE.PAN,
+    MIDDLE: THREE.MOUSE.DOLLY,
+    RIGHT: THREE.MOUSE.ROTATE,
+  };
+  controls.screenSpacePanning = true;
+
+  const focusView = (tx: number, ty: number, distZ: number, camYOffset = 3.2): void => {
+    controls.target.set(tx, ty, 0);
+    runner.camera.position.set(tx, ty + camYOffset, distZ);
+    controls.update();
+  };
+  focusView(stretch.spawnX + 6, 1.8, 19, 3.0);
+
+  mainEl.querySelector('#btn-cam-start')?.addEventListener('click', () => {
+    focusView(stretch.spawnX + 5, 1.8, 18, 3.0);
+  });
+  mainEl.querySelector('#btn-cam-mid')?.addEventListener('click', () => {
+    focusView(midX, 2.0, 26, 4.0);
+  });
+  mainEl.querySelector('#btn-cam-end')?.addEventListener('click', () => {
+    focusView(stretch.endX - 1.5, stretch.endY + 1.5, 16, 2.6);
+  });
+  mainEl.querySelector('#btn-cam-all')?.addEventListener('click', () => {
+    focusView(midX, 2.0, Math.max(38, spanX * 0.92), 6.5);
+  });
+
+  const animBtn = mainEl.querySelector<HTMLButtonElement>('#btn-lvl-anim')!;
+  animBtn.addEventListener('click', () => {
+    animating = !animating;
+    animBtn.textContent = animating ? 'Anim: ON' : 'Anim: OFF';
+  });
+
+  const pressed = new Set<string>();
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+      e.preventDefault();
+    }
+    pressed.add(e.code);
+  };
+  const onKeyUp = (e: KeyboardEvent): void => {
+    pressed.delete(e.code);
+  };
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+
+  const ro = new ResizeObserver(() => {
+    const r = wrap.getBoundingClientRect();
+    const w = Math.max(200, Math.floor(r.width));
+    const h = Math.max(200, Math.floor(r.height));
+    renderer.setSize(w, h, false);
+    runner.camera.aspect = w / h;
+    runner.camera.updateProjectionMatrix();
+  });
+  ro.observe(wrap);
+
+  let rafId = 0;
+  let lastTs = performance.now();
+  const loop = (ts: number): void => {
+    const dt = Math.min((ts - lastTs) / 1000, 0.05);
+    lastTs = ts;
+
+    // Free keyboard fly (WASD / Arrows move target & camera together, Q/E zoom)
+    const moveSpeed = Math.max(10, controls.target.distanceTo(runner.camera.position) * 0.85) * dt;
+    let dx = 0;
+    let dy = 0;
+    let dz = 0;
+    if (pressed.has('KeyA') || pressed.has('ArrowLeft')) dx -= moveSpeed;
+    if (pressed.has('KeyD') || pressed.has('ArrowRight')) dx += moveSpeed;
+    if (pressed.has('KeyW') || pressed.has('ArrowUp')) dy += moveSpeed;
+    if (pressed.has('KeyS') || pressed.has('ArrowDown')) dy -= moveSpeed;
+    if (pressed.has('KeyQ')) dz += moveSpeed * 1.1;
+    if (pressed.has('KeyE')) dz -= moveSpeed * 1.1;
+    if (dx !== 0 || dy !== 0 || dz !== 0) {
+      controls.target.x += dx;
+      controls.target.y += dy;
+      runner.camera.position.x += dx;
+      runner.camera.position.y += dy;
+      runner.camera.position.z = Math.max(4, Math.min(120, runner.camera.position.z + dz));
+    }
+
+    if (animating) {
+      state.elapsed += dt;
+      for (const p of stretch.platforms) {
+        if (p.kind === 'moving-x' || p.kind === 'moving-y') {
+          const next = getPlatformPositionAt(p, state.elapsed);
+          state.platforms[p.id].x = next.x;
+          state.platforms[p.id].y = next.y;
+        }
+      }
+      for (let i = 0; i < stretch.slimes.length; i++) {
+        const def = stretch.slimes[i];
+        const s = state.slimes[i];
+        if (def.speed > 0) {
+          s.x += def.speed * s.dir * dt;
+          if (s.x <= def.minX) {
+            s.x = def.minX;
+            s.dir = 1;
+          } else if (s.x >= def.maxX) {
+            s.x = def.maxX;
+            s.dir = -1;
+          }
+        }
+      }
+    }
+
+    runner.sync(state, animating ? dt : 0, 0, false);
+    controls.update();
+    renderer.render(runner.scene, runner.camera);
+    rafId = requestAnimationFrame(loop);
+  };
+  rafId = requestAnimationFrame(loop);
+
+  activeCleanup = () => {
+    cancelAnimationFrame(rafId);
+    ro.disconnect();
+    window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('keyup', onKeyUp);
+    controls.dispose();
+    renderer.dispose();
+  };
+}
+
 function renderMain(): void {
   stopActive3D();
 
@@ -768,6 +1027,8 @@ function renderMain(): void {
     renderRoomInspector(current.world);
   } else if (current.kind === 'props') {
     renderPropsShowcase();
+  } else if (current.kind === 'level') {
+    renderLevelInspector(current.levelId, current.stretchIndex);
   } else if (current.kind === 'puzzle') {
     renderPuzzleInspector(current.puzzleType, current.world);
   } else {
