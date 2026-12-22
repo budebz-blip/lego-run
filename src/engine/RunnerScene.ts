@@ -60,6 +60,10 @@ export class RunnerScene {
   private currentStretch: RunnerStretch | null = null;
   private time = 0;
   private wallSlidePuffTimer = 0;
+  private wasGrounded = true;
+  private squashY = 1;
+  private readonly particleGeo = new THREE.BoxGeometry(0.2, 0.2, 0.2);
+  private readonly particleMats = new Map<string, THREE.MeshStandardMaterial>();
 
   constructor(initialLoadout: MinifigLoadout) {
     this.camera.position.set(4, 5.2, 16.5);
@@ -486,12 +490,45 @@ export class RunnerScene {
     this.badges.push({ sprite, life: 0, maxLife: 0.88 });
   }
 
+  private spawnRing(x: number, y: number, z: number, color: string, innerR = 0.25, outerR = 0.48, maxLife = 0.42): void {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(innerR, outerR, 28),
+      new THREE.MeshBasicMaterial({
+        color,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+      }),
+    );
+    ring.position.set(x, y, z);
+    ring.rotation.x = -Math.PI * 0.35;
+    this.fxGroup.add(ring);
+    this.shockwaves.push({ mesh: ring, life: 0, maxLife });
+  }
+
+  doubleJumpEffect(x: number, y: number): void {
+    this.burst(x, y + 0.08, '#bae6fd', 7);
+    this.spawnRing(x, y + 0.08, 0.56, '#e0f2fe', 0.18, 0.36, 0.34);
+    this.squashY = 1.2;
+  }
+
+  springEffect(x: number, y: number): void {
+    this.burst(x, y + 0.12, '#fde047', 10);
+    this.spawnRing(x, y + 0.1, 0.56, '#facc15', 0.22, 0.45, 0.4);
+    this.shake(0.16, 0.15);
+    this.squashY = 1.26;
+  }
+
   burst(x: number, y: number, color: string, count = 10): void {
-    const mat = getPlasticMaterial(color, 0.22, 0.15, color, 0.2);
-    const geo = new THREE.BoxGeometry(0.22, 0.22, 0.22);
+    let mat = this.particleMats.get(color);
+    if (!mat) {
+      mat = getPlasticMaterial(color, 0.22, 0.15, color, 0.2);
+      this.particleMats.set(color, mat);
+    }
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(x, y, 0.2);
+      const m = new THREE.Mesh(this.particleGeo, mat);
+      m.position.set(x, y, 0.6);
       this.fxGroup.add(m);
       const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
       const speed = 2.5 + Math.random() * 4.5;
@@ -580,12 +617,26 @@ export class RunnerScene {
       const isWallSliding = state.wallSlideDir !== 0 && !state.grounded;
       this.minifig.group.rotation.y =
         state.facing === 1 ? Math.PI / 2 : -Math.PI / 2;
-      if (state.vaultTimer > 0) {
+      if (state.respawnFreezeTimer > 0) {
+        this.minifig.group.rotation.z = 0;
+      } else if (state.vaultTimer > 0) {
         const progress = 1 - state.vaultTimer / 0.42;
         this.minifig.group.rotation.z = -state.facing * progress * Math.PI * 2;
       } else {
         this.minifig.group.rotation.z = 0;
       }
+
+      // Soft landing dust puff + playful squash-stretch on touchdown
+      if (!this.wasGrounded && state.grounded && state.respawnFreezeTimer <= 0) {
+        this.burst(state.x, state.y + 0.08, '#f1f5f9', 4);
+        this.squashY = 0.84;
+      }
+      this.wasGrounded = state.grounded;
+
+      // Ease squash-and-stretch smoothly back to 1.0
+      this.squashY += (1 - this.squashY) * Math.min(1, dt * 14);
+      const invXZ = 1 / Math.sqrt(Math.max(0.5, this.squashY));
+      this.minifig.group.scale.set(invXZ, this.squashY, invXZ);
       this.minifig.setPose(
         state.respawnFreezeTimer > 0
           ? 'idle'

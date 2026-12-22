@@ -497,7 +497,9 @@ function loop(ts: number): void {
         } else if (ev.type === 'vault') {
           scenes.runnerScene.burst(ev.x, ev.y, '#f8fafc', 6);
         } else if (ev.type === 'double-jump') {
-          scenes.runnerScene.burst(ev.x, ev.y + 0.1, '#bae6fd', 8);
+          scenes.runnerScene.doubleJumpEffect(ev.x, ev.y);
+        } else if (ev.type === 'spring') {
+          scenes.runnerScene.springEffect(runnerState.x, runnerState.y);
         } else if (ev.type === 'wall-jump') {
           scenes.runnerScene.burst(ev.x, ev.y, '#e2e8f0', 7);
           scenes.runnerScene.shake(0.14, 0.14);
