@@ -114,47 +114,170 @@ function createClassicHandGeometry(): THREE.ExtrudeGeometry {
 }
 const sharedHandGeo = createClassicHandGeometry();
 
+/**
+ * Single continuous, vertex-welded minifigure arm sleeve swept smoothly along a CatmullRomCurve3:
+ * smooth hemispherical shoulder dome -> gently tapering curve -> crisp flat beveled cuff.
+ * Uses parallel-transport frames (zero twisting, zero primitive seams!).
+ */
+function createWeldedArmData(side: -1 | 1): {
+  geo: THREE.BufferGeometry;
+  cuffPoint: THREE.Vector3;
+  cuffTangent: THREE.Vector3;
+} {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-side * 0.028, -0.02, 0.0),
+    new THREE.Vector3(side * 0.036, -0.085, 0.006),
+    new THREE.Vector3(side * 0.072, -0.20, 0.024),
+    new THREE.Vector3(side * 0.098, -0.295, 0.056),
+    new THREE.Vector3(side * 0.120, -0.39, 0.098),
+  ]);
+
+  const tubularSegs = 28;
+  const radialSegs = 28;
+  const shoulderDomeEnd = 0.22; // first 22% forms smooth welded shoulder dome
+
+  const points: THREE.Vector3[] = [];
+  const tangents: THREE.Vector3[] = [];
+  const normals: THREE.Vector3[] = [];
+  const binormals: THREE.Vector3[] = [];
+
+  for (let i = 0; i <= tubularSegs; i++) {
+    const t = i / tubularSegs;
+    points.push(curve.getPointAt(t));
+    tangents.push(curve.getTangentAt(t).normalize());
+  }
+
+  // Parallel-transport frame avoids Frenet flips along gentle curves
+  const ref = Math.abs(tangents[0].z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
+  let n = new THREE.Vector3().crossVectors(tangents[0], ref).normalize();
+  let b = new THREE.Vector3().crossVectors(tangents[0], n).normalize();
+  normals.push(n.clone());
+  binormals.push(b.clone());
+
+  for (let i = 1; i <= tubularSegs; i++) {
+    const axis = new THREE.Vector3().crossVectors(tangents[i - 1], tangents[i]);
+    if (axis.lengthSq() > 1e-10) {
+      axis.normalize();
+      const dot = THREE.MathUtils.clamp(tangents[i - 1].dot(tangents[i]), -1, 1);
+      const angle = Math.acos(dot);
+      n = n.clone().applyAxisAngle(axis, angle).normalize();
+    } else {
+      n = n.clone();
+    }
+    b = new THREE.Vector3().crossVectors(tangents[i], n).normalize();
+    normals.push(n);
+    binormals.push(b);
+  }
+
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  // Radius function: smooth rounded shoulder dome -> gentle taper down to sleeve cuff
+  const radiusAt = (t: number): number => {
+    const baseR = 0.098;
+    if (t < shoulderDomeEnd) {
+      const k = t / shoulderDomeEnd; // 0..1
+      return Math.max(0.004, baseR * Math.sin(k * Math.PI * 0.5));
+    }
+    const s = (t - shoulderDomeEnd) / (1 - shoulderDomeEnd);
+    return THREE.MathUtils.lerp(baseR, 0.086, s * s * 0.3 + s * 0.7);
+  };
+
+  for (let i = 0; i <= tubularSegs; i++) {
+    const t = i / tubularSegs;
+    const p = points[i];
+    const r = radiusAt(t);
+    const ni = normals[i];
+    const bi = binormals[i];
+    for (let j = 0; j <= radialSegs; j++) {
+      const v = (j / radialSegs) * Math.PI * 2;
+      const cos = Math.cos(v);
+      const sin = Math.sin(v);
+      positions.push(
+        p.x + r * (cos * ni.x + sin * bi.x),
+        p.y + r * (cos * ni.y + sin * bi.y),
+        p.z + r * (cos * ni.z + sin * bi.z),
+      );
+      uvs.push(j / radialSegs, t);
+    }
+  }
+
+  const stride = radialSegs + 1;
+  for (let i = 0; i < tubularSegs; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * stride + j;
+      const c = (i + 1) * stride + j;
+      const d = (i + 1) * stride + (j + 1);
+      const e = i * stride + (j + 1);
+      indices.push(a, e, c, c, e, d);
+    }
+  }
+
+  // Flat end-cap closing the sleeve cuff cleanly around the wrist stem
+  const cuffCenterIdx = positions.length / 3;
+  const lastP = points[tubularSegs];
+  positions.push(lastP.x, lastP.y, lastP.z);
+  uvs.push(0.5, 1);
+
+  const ringStartIdx = positions.length / 3;
+  const lastR = radiusAt(1);
+  const lastN = normals[tubularSegs];
+  const lastB = binormals[tubularSegs];
+  for (let j = 0; j <= radialSegs; j++) {
+    const v = (j / radialSegs) * Math.PI * 2;
+    const cos = Math.cos(v);
+    const sin = Math.sin(v);
+    positions.push(
+      lastP.x + lastR * (cos * lastN.x + sin * lastB.x),
+      lastP.y + lastR * (cos * lastN.y + sin * lastB.y),
+      lastP.z + lastR * (cos * lastN.z + sin * lastB.z),
+    );
+    uvs.push(0.5 + 0.5 * cos, 0.5 + 0.5 * sin);
+  }
+  for (let j = 0; j < radialSegs; j++) {
+    indices.push(cuffCenterIdx, ringStartIdx + j, ringStartIdx + j + 1);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  return {
+    geo,
+    cuffPoint: lastP.clone(),
+    cuffTangent: tangents[tubularSegs].clone(),
+  };
+}
+
+const leftArmData = createWeldedArmData(-1);
+const rightArmData = createWeldedArmData(1);
+
 function buildMinifigArm(shirtMat: THREE.Material, skinMat: THREE.Material, side: -1 | 1): THREE.Group {
   const armGroup = new THREE.Group();
+  const data = side === -1 ? leftArmData : rightArmData;
 
-  // Smooth curved classic sleeve hugging the torso slope with shoulder tucked right inside torso edge
-  const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.104, 18, 16), shirtMat);
-  shoulder.position.set(-side * 0.015, -0.02, 0);
-  shoulder.castShadow = true;
-  armGroup.add(shoulder);
+  const sleeve = new THREE.Mesh(data.geo, shirtMat);
+  sleeve.castShadow = true;
+  sleeve.receiveShadow = true;
+  armGroup.add(sleeve);
 
-  // Tapered upper sleeve sloping gently outward matching the torso edge
-  const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.096, 0.25, 20), shirtMat);
-  upper.position.set(side * 0.042, -0.12, 0.006);
-  upper.rotation.z = side * 0.29;
-  upper.castShadow = true;
-  armGroup.add(upper);
+  // Align wrist stem and C-claw coaxially along the exact sleeve cuff tangent!
+  const upVec = new THREE.Vector3(0, -1, 0);
+  const quat = new THREE.Quaternion().setFromUnitVectors(upVec, data.cuffTangent);
 
-  // Smooth elbow transition
-  const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 14), shirtMat);
-  elbow.position.set(side * 0.082, -0.23, 0.018);
-  armGroup.add(elbow);
-
-  // Lower sleeve angling down & slightly forward to crisp flat sleeve cuff
-  const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.094, 0.088, 0.21, 20), shirtMat);
-  forearm.position.set(side * 0.108, -0.32, 0.062);
-  forearm.rotation.z = side * 0.22;
-  forearm.rotation.x = -0.38;
-  forearm.castShadow = true;
-  armGroup.add(forearm);
-
-  // Classic yellow cylindrical wrist stem tucked right inside the cuff
-  const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.045, 0.10, 16), skinMat);
-  wrist.position.set(side * 0.130, -0.415, 0.102);
-  wrist.rotation.z = side * 0.26;
-  wrist.rotation.x = -0.34;
+  const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.046, 0.11, 20), skinMat);
+  wrist.position.copy(data.cuffPoint).addScaledVector(data.cuffTangent, 0.025);
+  wrist.quaternion.copy(quat);
+  wrist.castShadow = true;
   armGroup.add(wrist);
 
-  // Iconic open C-clamp hand facing straight FORWARD with gap pointing DOWN, tilted gently outward
   const claw = new THREE.Mesh(sharedHandGeo, skinMat);
-  claw.position.set(side * 0.148, -0.482, 0.128);
-  claw.rotation.z = side * 0.28;
-  claw.rotation.x = -0.12;
+  claw.position.copy(data.cuffPoint).addScaledVector(data.cuffTangent, 0.102);
+  claw.rotation.z = side * 0.22;
+  claw.rotation.x = -0.14;
   claw.castShadow = true;
   armGroup.add(claw);
 
