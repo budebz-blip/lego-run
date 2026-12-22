@@ -209,20 +209,20 @@ export function createMinifigFaceDecalTexture(): THREE.CanvasTexture {
     ctx.clearRect(0, 0, 512, 250);
     const cx = 256;
 
-    // Two perfectly round classic black dot eyes
+    // Two perfectly round classic black dot eyes with clean breathing room
     ctx.fillStyle = '#141414';
-    for (const ex of [cx - 48, cx + 48]) {
+    for (const ex of [cx - 58, cx + 58]) {
       ctx.beginPath();
-      ctx.arc(ex, 94, 21, 0, Math.PI * 2);
+      ctx.arc(ex, 78, 20, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Classic gentle curved smile arc sitting cleanly beneath the eyes
+    // Classic gentle curved smile arc spaced clearly beneath the eyes
     ctx.strokeStyle = '#141414';
-    ctx.lineWidth = 14;
+    ctx.lineWidth = 12;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(cx, 120, 56, 0.22 * Math.PI, 0.78 * Math.PI, false);
+    ctx.arc(cx, 118, 62, 0.25 * Math.PI, 0.75 * Math.PI, false);
     ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(canvas);
