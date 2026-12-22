@@ -78,28 +78,29 @@ export class RunnerScene {
     this.scene.add(this.worldGroup);
     this.scene.add(this.fxGroup);
 
-    // Wide parallax backdrop plane + subtle atmospheric scrim so foreground platforms stay crisp!
+    // Wide parallax backdrop plane + subtle atmospheric scrim sized dynamically to always fill 100% of the viewport
     this.bgBackdrop = new THREE.Mesh(
-      new THREE.PlaneGeometry(76, 42),
-      new THREE.MeshBasicMaterial({ color: '#ffffff', depthWrite: false, fog: false }),
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', depthWrite: false, depthTest: false, fog: false }),
     );
-    this.bgBackdrop.position.set(4, 4.5, -24);
-    this.bgBackdrop.renderOrder = -2;
+    this.bgBackdrop.renderOrder = -1000;
+    this.bgBackdrop.frustumCulled = false;
     this.bgBackdrop.visible = false;
     this.scene.add(this.bgBackdrop);
 
     this.bgScrim = new THREE.Mesh(
-      new THREE.PlaneGeometry(78, 44),
+      new THREE.PlaneGeometry(1, 1),
       new THREE.MeshBasicMaterial({
         color: '#ffffff',
         transparent: true,
         opacity: 0.1,
         depthWrite: false,
+        depthTest: false,
         fog: false,
       }),
     );
-    this.bgScrim.position.set(4, 4.5, -23.5);
-    this.bgScrim.renderOrder = -1;
+    this.bgScrim.renderOrder = -999;
+    this.bgScrim.frustumCulled = false;
     this.bgScrim.visible = false;
     this.scene.add(this.bgScrim);
 
@@ -133,7 +134,7 @@ export class RunnerScene {
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = THREE.MirroredRepeatWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;
-      tex.repeat.set(1.15, 1);
+      tex.repeat.set(1, 1);
       const mat = this.bgBackdrop.material as THREE.MeshBasicMaterial;
       mat.map = tex;
       mat.needsUpdate = true;
@@ -387,9 +388,29 @@ export class RunnerScene {
       this.camera.lookAt(this.camera.position.x + 0.6 + sx, this.camera.position.y - 2.3 + sy, 0);
     }
 
-    // Keep parallax backdrop centered behind camera with gentle horizontal scrolling
-    this.bgBackdrop.position.set(this.camera.position.x + 1.5, this.camera.position.y - 0.5, -24);
-    this.bgScrim.position.set(this.camera.position.x + 1.5, this.camera.position.y - 0.5, -23.5);
+    // Place parallax backdrop perpendicular to camera filling 100% of viewport (cover mode, zero gap under/above!)
+    const bgDist = 60;
+    const camDir = new THREE.Vector3();
+    this.camera.getWorldDirection(camDir);
+    const frustumH = 2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)) * bgDist;
+    const frustumW = frustumH * this.camera.aspect;
+    const imgAspect = 16 / 9;
+    let planeW = frustumW * 1.04;
+    let planeH = frustumH * 1.04;
+    if (planeW / planeH < imgAspect) {
+      planeW = planeH * imgAspect;
+    } else {
+      planeH = planeW / imgAspect;
+    }
+
+    this.bgBackdrop.position.copy(this.camera.position).addScaledVector(camDir, bgDist);
+    this.bgBackdrop.quaternion.copy(this.camera.quaternion);
+    this.bgBackdrop.scale.set(planeW, planeH, 1);
+
+    this.bgScrim.position.copy(this.camera.position).addScaledVector(camDir, bgDist - 0.5);
+    this.bgScrim.quaternion.copy(this.camera.quaternion);
+    this.bgScrim.scale.set(planeW * 1.05, planeH * 1.05, 1);
+
     if (this.activeBgTex) {
       this.activeBgTex.offset.x = this.camera.position.x * 0.0055;
     }

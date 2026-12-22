@@ -42,7 +42,6 @@ export class WorldMapScene {
   private readonly bridgeMeshes: { from: WorldId; to: WorldId; meshes: THREE.Mesh[] }[] = [];
   private readonly bridgeCurves = new Map<string, THREE.CatmullRomCurve3>();
   private readonly foamRings: THREE.Mesh[] = [];
-  private readonly clouds: THREE.Group[] = [];
   private readonly raycaster = new THREE.Raycaster();
 
   private unlockedWorlds = new Set<WorldId>([1]);
@@ -83,7 +82,6 @@ export class WorldMapScene {
     this.scene.add(this.worldGroup);
     this.buildOcean();
     this.buildIslandsAndBridges();
-    this.buildClouds();
 
     this.minifig = createMinifig(initialLoadout);
     this.minifig.group.scale.setScalar(1.02);
@@ -117,20 +115,6 @@ export class WorldMapScene {
     }
     inst.instanceMatrix.needsUpdate = true;
     this.worldGroup.add(inst);
-  }
-
-  private buildClouds(): void {
-    const cloudMat = getPlasticMaterial('#ffffff', 0.45, 0.0);
-    for (let i = 0; i < 8; i++) {
-      const c = new THREE.Group();
-      const b1 = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.65, 1.4), cloudMat);
-      const b2 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.55, 1.1), cloudMat);
-      b2.position.set(0.2, 0.5, 0);
-      c.add(b1, b2);
-      c.position.set(-20 + i * 6.2, 5.2 + (i % 3) * 0.9, -9.5 + (i % 2) * 18.5);
-      this.worldGroup.add(c);
-      this.clouds.push(c);
-    }
   }
 
   private buildIslandProps(world: WorldId, g: THREE.Group, topY: number): void {
@@ -572,14 +556,10 @@ export class WorldMapScene {
   update(dt: number): void {
     this.time += dt;
 
-    // Animate sea foam pulse & drifting clouds
+    // Animate sea foam pulse
     for (let i = 0; i < this.foamRings.length; i++) {
       const s = 1 + Math.sin(this.time * 2.1 + i) * 0.035;
       this.foamRings[i].scale.set(s, s, 1);
-    }
-    for (const c of this.clouds) {
-      c.position.x += dt * 0.45;
-      if (c.position.x > 28) c.position.x = -24;
     }
 
     // Animate islands' glowing active rings, orbiting stars, and locked wobble
