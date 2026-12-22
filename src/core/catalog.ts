@@ -69,7 +69,7 @@ export const MINIFIG_CATALOG: CatalogPart[] = [
   { id: 'pants-stripes', name: 'Pyjama', category: 'pants', price: 40, defaultColor: '#06b6d4', style: 'stripes' },
   { id: 'pants-trooper', name: 'Soldat', category: 'pants', price: 65, defaultColor: '#f8fafc', style: 'armor' },
   { id: 'pants-spider', name: 'Araignée', category: 'pants', price: 75, defaultColor: '#0055bf', style: 'spider' },
-  { id: 'pants-wolverine', name: 'Griffes', category: 'pants', price: 80, defaultColor: '#0055bf', style: 'boots' },
+  { id: 'pants-wolverine', name: 'Griffes', category: 'pants', price: 80, defaultColor: '#facc15', style: 'wolverine' },
   { id: 'pants-armor', name: 'Armure', category: 'pants', price: 85, defaultColor: '#94a3b8', style: 'armor' },
 
   // Accessories
@@ -222,7 +222,7 @@ export const HERO_PRESETS: HeroPreset[] = [
       shirtId: 'shirt-wolverine',
       shirtColor: '#facc15',
       pantsId: 'pants-wolverine',
-      pantsColor: '#0055bf',
+      pantsColor: '#facc15',
       accessoryId: 'acc-claws',
       accessoryColor: '#e2e8f0',
     },
