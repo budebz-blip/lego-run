@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_LEVELS, getLevel } from '../src/core/levelGenerator';
+import { ALL_LEVELS, ENABLE_SCENERY_PROPS, getLevel } from '../src/core/levelGenerator';
 import { MAX_SAFE_GAP } from '../src/core/physics';
+import { WORLD_SCENERY_PROPS } from '../src/core/sceneryCatalog';
 
 describe('levelGenerator', () => {
   it('generates 6 worlds × 3 levels = 18 unique levels', () => {
@@ -111,7 +112,7 @@ describe('levelGenerator', () => {
     expect(sawFlying).toBe(true);
   });
 
-  it('spawns power-ups clear of coins and populates 5 novel interactive scenery props per world', () => {
+  it('spawns power-ups clear of coins and defines 5 novel interactive scenery props per world', () => {
     const propsPerWorld = new Map<number, Set<string>>();
     for (const lvl of ALL_LEVELS) {
       if (!propsPerWorld.has(lvl.world)) propsPerWorld.set(lvl.world, new Set());
@@ -126,15 +127,21 @@ describe('levelGenerator', () => {
             ).toBeGreaterThanOrEqual(1.5);
           }
         }
-        // Every stretch should include interactive scenery props
-        expect((s.sceneryProps?.length ?? 0), `${lvl.id} s${s.index} should have interactive props`).toBeGreaterThanOrEqual(2);
-        for (const prop of s.sceneryProps ?? []) {
-          propsPerWorld.get(lvl.world)!.add(prop.typeId);
+        if (ENABLE_SCENERY_PROPS) {
+          expect((s.sceneryProps?.length ?? 0), `${lvl.id} s${s.index} should have interactive props`).toBeGreaterThanOrEqual(2);
+          for (const prop of s.sceneryProps ?? []) {
+            propsPerWorld.get(lvl.world)!.add(prop.typeId);
+          }
+        } else {
+          expect(s.sceneryProps?.length ?? 0).toBe(0);
         }
       }
     }
-    for (let w = 1; w <= 6; w++) {
-      expect(propsPerWorld.get(w)?.size, `World ${w} should feature all 5 novel interactive props`).toBeGreaterThanOrEqual(5);
+    for (let w = 1 as 1 | 2 | 3 | 4 | 5 | 6; w <= 6; w = (w + 1) as 1 | 2 | 3 | 4 | 5 | 6) {
+      expect(WORLD_SCENERY_PROPS[w].length, `World ${w} catalog should define 5 interactive props`).toBeGreaterThanOrEqual(5);
+      if (ENABLE_SCENERY_PROPS) {
+        expect(propsPerWorld.get(w)?.size, `World ${w} should feature all 5 novel interactive props`).toBeGreaterThanOrEqual(5);
+      }
     }
   });
 });

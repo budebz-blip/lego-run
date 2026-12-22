@@ -14,6 +14,9 @@ import type {
   WorldId,
 } from './types';
 
+/** Toggle for spawning interactive world scenery props (disabled until Nano Banana sprite sheets are generated). */
+export const ENABLE_SCENERY_PROPS = false;
+
 function seededRng(seed: number): () => number {
   let a = seed;
   return () => {
@@ -1091,8 +1094,9 @@ function buildStretch(
     }
   }
 
-  // Spawn rich interactive world-themed scenery props (all 5 novel elements per world: bouncy, perch, smash, boost!)
+  // Spawn rich interactive world-themed scenery props (disabled until Nano Banana sprite sheets are ready)
   const sceneryProps: RunnerSceneryProp[] = [];
+  if (ENABLE_SCENERY_PROPS) {
   const worldDefs = WORLD_SCENERY_PROPS[world] ?? WORLD_SCENERY_PROPS[1];
   const propHostPlats = platforms.filter(
     (p) =>
@@ -1172,6 +1176,7 @@ function buildStretch(
         break;
       }
     }
+  }
   }
 
   return {
