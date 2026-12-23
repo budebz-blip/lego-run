@@ -1055,33 +1055,36 @@ export class RunnerScene {
     }
   }
 
-  private buildHazardMesh(h: RunnerHazard, world: number): THREE.Group {
+  private buildHazardMesh(h: RunnerHazard, _world: number): THREE.Group {
     const g = new THREE.Group();
     if (h.kind === 'spikes') {
-      const spikeColor =
-        world === 1
-          ? '#65a30d'
-          : world === 2
-            ? '#f97316'
-            : world === 3
-              ? '#9333ea'
-              : world === 4
-                ? '#38bdf8'
-                : world === 5
-                  ? '#ef4444'
-                  : '#cbd5e1';
+      // Always high-contrast steel gray so spikes pop immediately against every world biome
       const base = new THREE.Mesh(
-        new THREE.BoxGeometry(h.w, 0.14, 0.44),
-        getPlasticMaterial('#1e293b', 0.35, 0.3),
+        new THREE.BoxGeometry(h.w, 0.16, 0.48),
+        getPlasticMaterial('#0f172a', 0.28, 0.45),
       );
-      base.position.y = 0.07;
+      base.position.y = 0.08;
       g.add(base);
-      const coneGeo = new THREE.ConeGeometry(0.19, 0.54, 6);
-      const coneMat = getPlasticMaterial(spikeColor, 0.16, 0.55, spikeColor, 0.18);
-      for (const ox of [-0.4, 0, 0.4]) {
+
+      const trim = new THREE.Mesh(
+        new THREE.BoxGeometry(h.w - 0.06, 0.045, 0.5),
+        getPlasticMaterial('#475569', 0.22, 0.6),
+      );
+      trim.position.y = 0.16;
+      g.add(trim);
+
+      const coneGeo = new THREE.ConeGeometry(0.21, 0.62, 6);
+      const coneMat = getPlasticMaterial('#cbd5e1', 0.12, 0.72, '#e2e8f0', 0.14);
+      const tipGeo = new THREE.ConeGeometry(0.11, 0.28, 6);
+      const tipMat = getPlasticMaterial('#f8fafc', 0.08, 0.82, '#ffffff', 0.22);
+      for (const ox of [-0.42, 0, 0.42]) {
         const cone = new THREE.Mesh(coneGeo, coneMat);
-        cone.position.set(ox, 0.38, 0);
+        cone.position.set(ox, 0.44, 0);
         g.add(cone);
+
+        const tip = new THREE.Mesh(tipGeo, tipMat);
+        tip.position.set(ox, 0.62, 0);
+        g.add(tip);
       }
       return g;
     }

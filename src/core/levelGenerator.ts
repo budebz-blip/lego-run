@@ -1289,28 +1289,48 @@ function buildStretch(
   const hazards: RunnerHazard[] = [];
   const hSet = WORLD_HAZARD_SETS[world];
 
-  // 1) Floor spikes placed safely on wide solid platforms (far from edges, spawn, finish, and coins)
+  // 1) Floor spikes placed safely on wide single-level solid platforms (clear of multi-level overlaps, edges, walls, power-ups, and coins)
   let spikeCount = 0;
-  for (const p of mainSorted) {
+  const spikePlatforms = [
+    ...mainSorted,
+    ...platforms
+      .filter((p) => p.tier === 'upper' && p.kind === 'solid' && p.w >= 6.0)
+      .sort((a, b) => a.x - b.x),
+  ];
+  for (const p of spikePlatforms) {
     if (spikeCount >= 2) break;
-    if (p.kind !== 'solid' || p.w < 6.8 || p.x < 9 || p.x + p.w > endPlatX - 2) continue;
-    const sx = p.x + p.w * (spikeCount === 0 ? 0.56 : 0.44);
+    if (p.kind !== 'solid' || p.w < 5.2 || p.x < 9 || p.x + p.w > endPlatX - 2) continue;
     const sy = p.y + p.h;
-    if (sx < p.x + 2.1 || sx > p.x + p.w - 2.1) continue;
-    const blocked =
-      walls.some((w) => sx > w.x - 1.8 && sx < w.x + w.w + 1.8) ||
-      powerUps.some((pu) => Math.hypot(pu.x - sx, pu.y - sy) < 2.2) ||
-      cleanStuds.some((st) => Math.abs(st.x - sx) < 1.0 && Math.abs(st.y - (sy + 0.6)) < 1.2);
-    if (blocked) continue;
-    hazards.push({
-      id: `w${world}l${levelNumber}s${stretchIndex}-spk-${spikeCount++}`,
-      kind: 'spikes',
-      x: sx,
-      y: sy,
-      w: 1.35,
-      h: 0.58,
-      motion: 'static',
-    });
+    const candidates = spikeCount === 0 ? [0.56, 0.4, 0.68] : [0.44, 0.62, 0.34];
+    for (const frac of candidates) {
+      const sx = p.x + p.w * frac;
+      if (sx < p.x + 1.6 || sx > p.x + p.w - 1.6) continue;
+      const hasMultiLevelOverlap = platforms.some(
+        (o) =>
+          o.id !== p.id &&
+          o.kind !== 'wall' &&
+          sx > o.x - 0.8 &&
+          sx < o.x + o.w + 0.8 &&
+          o.y >= sy - 0.2 &&
+          o.y < sy + 3.8,
+      );
+      const blocked =
+        hasMultiLevelOverlap ||
+        walls.some((w) => sx > w.x - 1.8 && sx < w.x + w.w + 1.8) ||
+        powerUps.some((pu) => Math.hypot(pu.x - sx, pu.y - sy) < 2.2) ||
+        cleanStuds.some((st) => Math.abs(st.x - sx) < 0.72 && st.y > sy - 0.1 && st.y < sy + 0.82);
+      if (blocked) continue;
+      hazards.push({
+        id: `w${world}l${levelNumber}s${stretchIndex}-spk-${spikeCount++}`,
+        kind: 'spikes',
+        x: sx,
+        y: sy,
+        w: 1.35,
+        h: 0.58,
+        motion: 'static',
+      });
+      break;
+    }
   }
 
   // 2) Vertical bobbing hazard (leaping fireballs out of lava, leaping fish/pufferfish out of water, hawks, spores, sparks, ghost flames!)
