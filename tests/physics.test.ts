@@ -473,4 +473,39 @@ describe('physics', () => {
     expect(evsWater.some((e) => e.type === 'hurt' && e.reason === 'water')).toBe(true);
     expect(state.hearts).toBe(1);
   });
+
+  it('scales jump height progressively with hold duration up to a ~30% higher cap', () => {
+    const measureApex = (holdFrames: number): number => {
+      const stretch = makeStretch({
+        platforms: [{ id: 'p0', x: -2, y: 0, w: 40, h: 1, kind: 'solid', colorIndex: 0 }],
+      });
+      const state = createRunnerState(stretch);
+      let maxGain = 0;
+      const startY = state.y;
+      for (let i = 0; i < 120; i++) {
+        stepRunner(state, stretch, 1 / 60, {
+          jumpHeld: i < holdFrames,
+          jumpJustPressed: i === 0,
+        });
+        maxGain = Math.max(maxGain, state.y - startY);
+        if (i > 5 && state.grounded) break;
+      }
+      return maxGain;
+    };
+
+    const tap = measureApex(1);
+    const shortHold = measureApex(6);
+    const mediumHold = measureApex(12);
+    const fullHold = measureApex(22);
+    const overHold = measureApex(50);
+
+    expect(shortHold).toBeGreaterThan(tap + 0.3);
+    expect(mediumHold).toBeGreaterThan(shortHold + 0.3);
+    expect(fullHold).toBeGreaterThan(mediumHold + 0.3);
+    // Capped: holding longer than the apex climb adds no extra height
+    expect(overHold).toBeCloseTo(fullHold, 2);
+    // ~30% higher than previous ~2.39-unit max jump height
+    expect(fullHold).toBeGreaterThan(2.95);
+    expect(fullHold).toBeLessThan(3.35);
+  });
 });

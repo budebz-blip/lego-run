@@ -12,8 +12,8 @@ export const PHYSICS_CONSTANTS = {
   backwardGroundAccel: 9.0,
   backwardAirAccel: 2.6,
   gravity: -28.0,
-  jumpVelocity: 11.8,
-  doubleJumpVelocity: 11.2,
+  jumpVelocity: 13.5,
+  doubleJumpVelocity: 12.6,
   maxAirJumps: 1,
   springVelocity: 16.5,
   bopVelocity: 10.6,
@@ -23,7 +23,8 @@ export const PHYSICS_CONSTANTS = {
   wallJumpVelocityY: 12.8,
   wallJumpVelocityX: 7.4,
   wallCoyoteTime: 0.16,
-  jumpCutFactor: 0.48,
+  jumpCutFactor: 0.38,
+  jumpCutDamping: 0.82,
   coyoteTime: 0.1,
   jumpBufferTime: 0.12,
   playerWidth: 0.72,
@@ -280,7 +281,7 @@ export function stepRunner(
   // Variable jump height cut when player releases tap early (skip on fast wall-kicks so quick taps always climb!)
   const isWallKickArc = Math.abs(state.vx) > PHYSICS_CONSTANTS.runSpeed + 0.05;
   if (!isWallKickArc && !input.jumpHeld && state.vy > PHYSICS_CONSTANTS.jumpVelocity * PHYSICS_CONSTANTS.jumpCutFactor) {
-    state.vy *= 0.86;
+    state.vy *= Math.pow(PHYSICS_CONSTANTS.jumpCutDamping, dt * 60);
   }
 
   // Horizontal movement + gravity:
