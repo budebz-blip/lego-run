@@ -49,7 +49,7 @@ export const PHYSICS_CONSTANTS = {
   minRespawnRunway: 3.8,
   fallLimitY: -5.5,
   lavaSurfaceY: -1.35,
-  maxHearts: 3,
+  maxHearts: 5,
 } as const;
 
 /** Comfortably below player's actual flat jump reach (~5.2 units at jumpVelocity 11.8). */

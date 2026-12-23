@@ -329,6 +329,17 @@ export class RunnerScene {
   private powerShaderMats: THREE.ShaderMaterial[] = [];
   private invincTrailTimer = 0;
   private jetpackTrailTimer = 0;
+  private isBrokenApart = false;
+  private brokenParts: Array<{
+    obj: THREE.Object3D;
+    vx: number;
+    vy: number;
+    vz: number;
+    rx: number;
+    ry: number;
+    rz: number;
+    floorY: number;
+  }> = [];
   private activeLiquid: LiquidKind | null = null;
   private lavaBackTex: THREE.Texture | null = null;
   private lavaFrontTex: THREE.Texture | null = null;
@@ -473,6 +484,9 @@ export class RunnerScene {
     this.lavaBackMesh = null;
     this.lavaFrontMesh = null;
     this.lavaEmberTimer = 0;
+    this.isBrokenApart = false;
+    for (const bp of this.brokenParts) this.fxGroup.remove(bp.obj);
+    this.brokenParts = [];
     this.footLiftY = 0.12;
     while (this.worldGroup.children.length > 0) {
       this.worldGroup.remove(this.worldGroup.children[0]);
@@ -1869,6 +1883,81 @@ export class RunnerScene {
     }
   }
 
+  /** Classic LEGO death shatter: splits the actual character into tumbling head, torso, arms, and legs that bounce outward. */
+  breakApartEffect(x: number, y: number): void {
+    if (this.isBrokenApart) return;
+    this.isBrokenApart = true;
+    for (const bp of this.brokenParts) this.fxGroup.remove(bp.obj);
+    this.brokenParts = [];
+
+    // Ensure the break-apart happens in plain view even if dying in lava, water, or a gap
+    const visibleY = Math.max(y, -0.8);
+    const floorY = Math.min(visibleY - 0.15, Math.max(-1.6, visibleY - 1.2));
+
+    this.minifig.group.visible = false;
+    this.contactShadow.visible = false;
+
+    const parts = this.minifig.cloneBodyPartsForShatter?.() ?? [];
+    const baseZ = this.minifig.group.position.z;
+
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const obj = part.object;
+      obj.position.set(
+        part.worldPos.x,
+        Math.max(part.worldPos.y, visibleY + 0.15),
+        baseZ + (Math.random() - 0.5) * 0.15,
+      );
+      obj.quaternion.copy(part.worldQuat);
+      obj.scale.copy(part.worldScale);
+      this.fxGroup.add(obj);
+
+      // Give each piece a distinct, readable arc so the head, torso, arms, and legs pop apart cleanly
+      let vx = (Math.random() - 0.5) * 7.2;
+      let vy = 5.4 + Math.random() * 3.8;
+      if (part.label === 'head') {
+        vx = (Math.random() - 0.5) * 2.8;
+        vy = 8.4 + Math.random() * 1.4;
+      } else if (part.label === 'torso') {
+        vx = (Math.random() - 0.5) * 2.2;
+        vy = 5.6 + Math.random() * 1.2;
+      } else if (part.label === 'arm-l') {
+        vx = -4.2 - Math.random() * 2.2;
+        vy = 6.2 + Math.random() * 1.8;
+      } else if (part.label === 'arm-r') {
+        vx = 4.2 + Math.random() * 2.2;
+        vy = 6.2 + Math.random() * 1.8;
+      } else if (part.label === 'leg-l') {
+        vx = -2.6 - Math.random() * 1.6;
+        vy = 4.4 + Math.random() * 1.5;
+      } else if (part.label === 'leg-r') {
+        vx = 2.6 + Math.random() * 1.6;
+        vy = 4.4 + Math.random() * 1.5;
+      }
+
+      this.brokenParts.push({
+        obj,
+        vx,
+        vy,
+        vz: (Math.random() - 0.5) * 2.6 + 0.8,
+        rx: (Math.random() - 0.5) * 14,
+        ry: (Math.random() - 0.5) * 12,
+        rz: (Math.random() - 0.5) * 16,
+        floorY,
+      });
+    }
+
+    // Add extra colorful LEGO stud & brick pop debris + comic flash + dust puffs
+    const popColors = ['#facc15', '#ef4444', '#38bdf8', '#f8fafc', '#fb923c'];
+    for (let i = 0; i < popColors.length; i++) {
+      this.burst(x, visibleY + 0.75, popColors[i], 3);
+    }
+    this.spawnFlash(x, visibleY + 0.85, '#fef08a', 3.4, 0.28, 0.9);
+    this.spawnRing(x, visibleY + 0.75, 0.82, '#ffffff', 0.55, 3.8, 0.42);
+    this.puffBurst(x, visibleY + 0.7, '#f8fafc', 7, 2.6, 0.76);
+    this.shake(0.45, 0.34);
+  }
+
   /** Finds the nearest walkable platform or interactive perch directly beneath (x, y) to align feet & contact shadow. */
   private findSupportPlatform(
     state: RunnerState,
@@ -2343,11 +2432,36 @@ export class RunnerScene {
       this.jetpackTrailTimer = 0;
     }
 
-    this.minifig.group.visible =
-      state.respawnFreezeTimer > 0 ||
-      state.invulnTimer <= 0 ||
-      Math.floor(state.invulnTimer * 16) % 2 === 0;
-    this.minifig.update(dt);
+    if (this.isBrokenApart) {
+      this.minifig.group.visible = false;
+      this.contactShadow.visible = false;
+    } else {
+      this.minifig.group.visible =
+        state.respawnFreezeTimer > 0 ||
+        state.invulnTimer <= 0 ||
+        Math.floor(state.invulnTimer * 16) % 2 === 0;
+      this.minifig.update(dt);
+    }
+
+    // Update broken-apart LEGO character pieces (tumbling arcs + ground bounces)
+    for (const bp of this.brokenParts) {
+      bp.vy -= 22.0 * dt;
+      bp.obj.position.x += bp.vx * dt;
+      bp.obj.position.y += bp.vy * dt;
+      bp.obj.position.z += bp.vz * dt;
+      bp.obj.rotation.x += bp.rx * dt;
+      bp.obj.rotation.y += bp.ry * dt;
+      bp.obj.rotation.z += bp.rz * dt;
+      if (bp.obj.position.y <= bp.floorY && bp.vy < 0) {
+        bp.obj.position.y = bp.floorY;
+        bp.vy = -bp.vy * 0.42;
+        bp.vx *= 0.72;
+        bp.vz *= 0.72;
+        bp.rx *= 0.65;
+        bp.ry *= 0.65;
+        bp.rz *= 0.65;
+      }
+    }
 
     // Place parallax backdrop perpendicular to camera filling 100% of viewport (cover mode, zero gap under/above!)
     const bgDist = 60;

@@ -48,7 +48,15 @@ const sessionRecentWordIds: string[] = [];
 let heartsRemaining: number = PHYSICS_CONSTANTS.maxHearts;
 let transitioning = false;
 let pipeDiveTimer = 0;
+let gameOverTimer: number | null = null;
 let activeStudioTab: PartCategory | 'presets' = 'presets';
+
+function clearGameOverTimer(): void {
+  if (gameOverTimer !== null) {
+    window.clearTimeout(gameOverTimer);
+    gameOverTimer = null;
+  }
+}
 
 // Touch / keyboard jump input
 let jumpHeld = false;
@@ -195,6 +203,7 @@ function enterLevelWithTransition(levelId: string): void {
 }
 
 function showMap(): void {
+  clearGameOverTimer();
   screen = 'map';
   transitioning = false;
   pipeDiveTimer = 0;
@@ -252,6 +261,7 @@ function showStudio(): void {
 }
 
 function startLevel(levelId: string): void {
+  clearGameOverTimer();
   activeLevel = getLevel(levelId);
   levelPuzzleTypes = pickLevelPuzzleTypes(activeLevel.world, activeLevel.levelNumber, Math.random);
   stretchIdx = 0;
@@ -572,7 +582,18 @@ function loop(ts: number): void {
             scenes.runnerScene.shake(0.32, 0.24);
           }
         } else if (ev.type === 'game-over') {
-          showGameOver();
+          transitioning = true;
+          jumpHeld = false;
+          jumpQueued = false;
+          scenes.runnerScene.breakApartEffect(runnerState.x, runnerState.y);
+          clearGameOverTimer();
+          const expectedLevelId = activeLevel.id;
+          gameOverTimer = window.setTimeout(() => {
+            gameOverTimer = null;
+            if (screen !== 'runner' || activeLevel.id !== expectedLevelId) return;
+            transitioning = false;
+            showGameOver();
+          }, 2000);
         } else if (ev.type === 'enter-pipe') {
           enterPuzzleRoom(stretchIdx, false);
         } else if (ev.type === 'level-finish') {

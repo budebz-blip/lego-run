@@ -94,7 +94,7 @@ describe('physics', () => {
     bopState.grounded = false;
     const bopEvs = stepRunner(bopState, smallStretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
     expect(bopEvs.some((e) => e.type === 'slime-bop')).toBe(true);
-    expect(bopState.hearts).toBe(3);
+    expect(bopState.hearts).toBe(5);
     expect(bopState.runStuds).toBe(5);
 
     const vaultState = createRunnerState(smallStretch);
@@ -104,7 +104,7 @@ describe('physics', () => {
     vaultState.grounded = true;
     const vaultEvs = stepRunner(vaultState, smallStretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
     expect(vaultEvs.some((e) => e.type === 'vault')).toBe(true);
-    expect(vaultState.hearts).toBe(3);
+    expect(vaultState.hearts).toBe(5);
     expect(vaultState.vaultTimer).toBeGreaterThan(0);
 
     // Big enemy: side hit hurts (-1 heart)
@@ -118,7 +118,7 @@ describe('physics', () => {
     hitState.grounded = true;
     const hitEvs = stepRunner(hitState, bigStretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
     expect(hitEvs.some((e) => e.type === 'hurt')).toBe(true);
-    expect(hitState.hearts).toBe(2);
+    expect(hitState.hearts).toBe(4);
     expect(hitState.invulnTimer).toBeGreaterThan(0);
 
     // Flying enemy: stomp from above bounces cleanly (+5)
@@ -132,7 +132,7 @@ describe('physics', () => {
     flyStomp.grounded = false;
     const flyEvs = stepRunner(flyStomp, flyStretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
     expect(flyEvs.some((e) => e.type === 'slime-bop')).toBe(true);
-    expect(flyStomp.hearts).toBe(3);
+    expect(flyStomp.hearts).toBe(5);
   });
 
   it('handles 3-heart arcade gap falls and preserves collected run studs', () => {

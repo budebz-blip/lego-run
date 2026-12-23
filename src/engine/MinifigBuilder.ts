@@ -27,6 +27,14 @@ export interface MinifigPowerState {
   thrusting?: boolean;
 }
 
+export interface ShatterPart {
+  object: THREE.Object3D;
+  worldPos: THREE.Vector3;
+  worldQuat: THREE.Quaternion;
+  worldScale: THREE.Vector3;
+  label: string;
+}
+
 export interface MinifigController {
   group: THREE.Group;
   setLoadout: (loadout: MinifigLoadout) => void;
@@ -34,6 +42,7 @@ export interface MinifigController {
   setPowerEffects?: (state: MinifigPowerState) => void;
   triggerBlasterRecoil?: () => void;
   triggerJetpackThrust?: (duration?: number) => void;
+  cloneBodyPartsForShatter?: () => ShatterPart[];
   update: (dt: number) => void;
 }
 
@@ -843,6 +852,32 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
     jetpackThrustTimer = Math.max(jetpackThrustTimer, duration);
   }
 
+  function cloneBodyPartsForShatter(): ShatterPart[] {
+    group.updateMatrixWorld(true);
+    const sources: Array<{ src: THREE.Object3D; label: string }> = [
+      { src: headPivot, label: 'head' },
+      { src: torsoPivot, label: 'torso' },
+      { src: leftArmPivot, label: 'arm-l' },
+      { src: rightArmPivot, label: 'arm-r' },
+      { src: leftLegPivot, label: 'leg-l' },
+      { src: rightLegPivot, label: 'leg-r' },
+    ];
+    if (jetpackGroup.visible) sources.push({ src: jetpackGroup, label: 'jetpack' });
+    if (blasterGroup.visible) sources.push({ src: blasterGroup, label: 'blaster' });
+
+    return sources.map(({ src, label }) => {
+      const worldPos = new THREE.Vector3();
+      const worldQuat = new THREE.Quaternion();
+      const worldScale = new THREE.Vector3();
+      src.getWorldPosition(worldPos);
+      src.getWorldQuaternion(worldQuat);
+      src.getWorldScale(worldScale);
+      const cloned = src.clone(true);
+      cloned.visible = true;
+      return { object: cloned, worldPos, worldQuat, worldScale, label };
+    });
+  }
+
   setLoadout(initialLoadout);
 
   return {
@@ -852,6 +887,7 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
     setPowerEffects,
     triggerBlasterRecoil,
     triggerJetpackThrust,
+    cloneBodyPartsForShatter,
     update,
   };
 }
