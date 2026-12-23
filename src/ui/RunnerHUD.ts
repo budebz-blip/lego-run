@@ -106,9 +106,9 @@ export function renderRunnerHud(
       if (powerKey !== lastPowerKey) {
         lastPowerKey = powerKey;
         const pills: string[] = [];
-        if (inv > 0) pills.push(`<span class="hud-pill" style="background:rgba(250,204,21,0.92);color:#422006;">⭐ ${inv}</span>`);
-        if (las > 0) pills.push(`<span class="hud-pill" style="background:rgba(248,113,113,0.92);color:#450a0a;">🔫 ${las}</span>`);
-        if (inf > 0) pills.push(`<span class="hud-pill" style="background:rgba(56,189,248,0.92);color:#0c4a6e;">🪽 ${inf}</span>`);
+        if (inv > 0) pills.push(`<span class="hud-pill power-pill star">⭐ <span>${inv}</span></span>`);
+        if (las > 0) pills.push(`<span class="hud-pill power-pill laser">🔫 <span>${las}</span></span>`);
+        if (inf > 0) pills.push(`<span class="hud-pill power-pill wings">🪽 <span>${inf}</span></span>`);
         powerUpsEl.innerHTML = pills.join('');
       }
       if (countdownEl) {
