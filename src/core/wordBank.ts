@@ -255,7 +255,7 @@ export const WORD_BANK: WordEntry[] = [
   w('page', 'page', ['p', 'a', 'g', 'e'], ['pa', 'ge'], [3], 6, ['cage', 'rage', 'sage']),
   w('plage', 'plage', ['p', 'l', 'a', 'g', 'e'], ['pla', 'ge'], [4], 6, ['blage', 'prage', 'place']),
   w('panier', 'panier', ['p', 'a', 'n', 'i', 'er'], ['pa', 'nier'], [], 6, ['banier', 'lanier', 'paniez']),
-  w('pommier', 'pommier', ['p', 'o', 'm', 'm', 'i', 'er'], ['pom', 'mier'], [], 6, ['bommier', 'pommiez', 'tommier']),
+  w('chevalier', 'chevalier', ['ch', 'e', 'v', 'a', 'l', 'i', 'er'], ['che', 'va', 'lier'], [], 6, ['chevaliez', 'chevamier', 'chevalir']),
   w('poirier', 'poirier', ['p', 'oi', 'r', 'i', 'er'], ['poi', 'rier'], [], 6, ['foirier', 'boirier', 'poiriez']),
   w('manger', 'manger', ['m', 'an', 'g', 'er'], ['man', 'ger'], [], 6, ['ranger', 'danger', 'mangez']),
   w('orange', 'orange', ['o', 'r', 'an', 'g', 'e'], ['o', 'ran', 'ge'], [4], 6, ['orande', 'orante', 'olange']),
