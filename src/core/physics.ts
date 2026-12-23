@@ -38,6 +38,7 @@ export const PHYSICS_CONSTANTS = {
   studRadius: 0.62,
   powerUpRadius: 0.85,
   invincibilityDuration: 8.0,
+  invincibilitySpeedMult: 1.25,
   lasersDuration: 10.0,
   infiniteJumpsDuration: 9.0,
   laserCooldown: 0.42,
@@ -245,6 +246,11 @@ export function stepRunner(
   const canWallKick =
     state.jumpBufferTimer > 0 && (state.wallSlideDir !== 0 || (!state.grounded && state.wallCoyoteTimer > 0 && state.lastWallDir !== 0));
 
+  const targetRunSpeed =
+    state.invinciblePowerTimer > 0
+      ? PHYSICS_CONSTANTS.runSpeed * PHYSICS_CONSTANTS.invincibilitySpeedMult
+      : PHYSICS_CONSTANTS.runSpeed;
+
   if (canWallKick) {
     const wallDir = (state.wallSlideDir !== 0 ? state.wallSlideDir : state.lastWallDir) as 1 | -1;
     const kickDir = (-wallDir) as 1 | -1;
@@ -261,7 +267,7 @@ export function stepRunner(
   } else if (state.jumpBufferTimer > 0 && state.coyoteTimer > 0) {
     state.vy = PHYSICS_CONSTANTS.jumpVelocity;
     if (state.facing === 1 && state.vx >= 0) {
-      state.vx = Math.max(state.vx, PHYSICS_CONSTANTS.runSpeed);
+      state.vx = Math.max(state.vx, targetRunSpeed);
     }
     state.grounded = false;
     state.coyoteTimer = 0;
@@ -279,7 +285,7 @@ export function stepRunner(
   }
 
   // Variable jump height cut when player releases tap early (skip on fast wall-kicks so quick taps always climb!)
-  const isWallKickArc = Math.abs(state.vx) > PHYSICS_CONSTANTS.runSpeed + 0.05;
+  const isWallKickArc = Math.abs(state.vx) > Math.max(targetRunSpeed, PHYSICS_CONSTANTS.runSpeed) + 0.05;
   if (!isWallKickArc && !input.jumpHeld && state.vy > PHYSICS_CONSTANTS.jumpVelocity * PHYSICS_CONSTANTS.jumpCutFactor) {
     state.vy *= Math.pow(PHYSICS_CONSTANTS.jumpCutDamping, dt * 60);
   }
@@ -297,18 +303,18 @@ export function stepRunner(
     const accel = state.grounded
       ? PHYSICS_CONSTANTS.backwardGroundAccel
       : PHYSICS_CONSTANTS.backwardAirAccel;
-    state.vx = Math.min(PHYSICS_CONSTANTS.runSpeed, state.vx + accel * dt);
+    state.vx = Math.min(targetRunSpeed, state.vx + accel * dt);
     if (state.vx >= 0) {
       state.facing = 1;
     }
   } else if (state.grounded) {
-    if (state.vx < PHYSICS_CONSTANTS.runSpeed) {
-      state.vx = Math.min(PHYSICS_CONSTANTS.runSpeed, state.vx + PHYSICS_CONSTANTS.backwardGroundAccel * dt);
+    if (state.vx < targetRunSpeed) {
+      state.vx = Math.min(targetRunSpeed, state.vx + PHYSICS_CONSTANTS.backwardGroundAccel * dt);
     } else {
-      state.vx = PHYSICS_CONSTANTS.runSpeed;
+      state.vx = targetRunSpeed;
     }
   } else if (!isWallKickArc) {
-    state.vx = Math.min(PHYSICS_CONSTANTS.runSpeed, state.vx + PHYSICS_CONSTANTS.backwardGroundAccel * dt);
+    state.vx = Math.min(targetRunSpeed, state.vx + PHYSICS_CONSTANTS.backwardGroundAccel * dt);
   }
   state.vy += PHYSICS_CONSTANTS.gravity * dt;
   state.x += state.vx * dt;

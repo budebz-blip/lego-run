@@ -16,12 +16,24 @@ import {
   buildHeadAccessory,
 } from './MinifigAccessories';
 
+import { createJetpackFlameShaderMaterial } from './PowerUpShaders';
+
 export type MinifigPose = 'idle' | 'run' | 'jump' | 'wall-slide' | 'pipe-in' | 'pipe-out' | 'cheer' | 'tilt' | 'cry';
+
+export interface MinifigPowerState {
+  invincible: boolean;
+  jetpack: boolean;
+  blaster: boolean;
+  thrusting?: boolean;
+}
 
 export interface MinifigController {
   group: THREE.Group;
   setLoadout: (loadout: MinifigLoadout) => void;
   setPose: (pose: MinifigPose) => void;
+  setPowerEffects?: (state: MinifigPowerState) => void;
+  triggerBlasterRecoil?: () => void;
+  triggerJetpackThrust?: (duration?: number) => void;
   update: (dt: number) => void;
 }
 
@@ -344,6 +356,119 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
   let faceDecalMat: THREE.MeshPhysicalMaterial | null = null;
   let defaultFaceTex: THREE.Texture = sharedFaceDecalTex;
 
+  // Power-up attachment state (temporary jetpack, big blaster gun, glowing/flashing invincibility)
+  let powerInvincible = false;
+  let powerJetpack = false;
+  let powerBlaster = false;
+  let powerThrusting = false;
+  let jetpackThrustTimer = 0;
+  let blasterRecoilTimer = 0;
+  let invincMatSaved: Array<{
+    mesh: THREE.Mesh;
+    origMat: THREE.Material;
+    clonedMat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
+  }> = [];
+  const INVINC_COLORS = [
+    new THREE.Color('#22c55e'), // bright green
+    new THREE.Color('#facc15'), // bright yellow
+    new THREE.Color('#ec4899'), // bright pink
+  ];
+  const invincBlendColor = new THREE.Color();
+
+  // Build sleek temporary LEGO jetpack attached to the back of the torso
+  const jetpackGroup = new THREE.Group();
+  jetpackGroup.position.set(0, 0.90, -0.23);
+  jetpackGroup.visible = false;
+  const jetFlameMat = createJetpackFlameShaderMaterial();
+  const jetFlames: THREE.Mesh[] = [];
+  {
+    const tankMat = getPlasticMaterial('#cbd5e1', 0.2, 0.65);
+    const bandMat = getPlasticMaterial('#ef4444', 0.2, 0.15);
+    const capMat = getPlasticMaterial('#facc15', 0.16, 0.25);
+    const nozzleMat = getPlasticMaterial('#1e293b', 0.35, 0.55);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38, 0.12), nozzleMat);
+    plate.position.z = 0.04;
+    jetpackGroup.add(plate);
+    const flameGeo = new THREE.ConeGeometry(0.115, 0.68, 10, 1, true);
+    flameGeo.rotateX(Math.PI);
+    flameGeo.translate(0, -0.34, 0);
+    for (const tx of [-0.145, 0.145]) {
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.44, 14), tankMat);
+      tank.position.set(tx, 0.02, -0.05);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.112, 0.1, 14), bandMat);
+      band.position.set(tx, 0.02, -0.05);
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 8), capMat);
+      cap.position.set(tx, 0.24, -0.05);
+      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.108, 0.14, 12), nozzleMat);
+      nozzle.position.set(tx, -0.24, -0.05);
+      const flame = new THREE.Mesh(flameGeo, jetFlameMat);
+      flame.position.set(tx, -0.29, -0.05);
+      flame.visible = false;
+      jetFlames.push(flame);
+      jetpackGroup.add(tank, band, cap, nozzle, flame);
+    }
+  }
+  bodyRoot.add(jetpackGroup);
+
+  // Build oversized sci-fi LEGO blaster held straight ahead on the character's right side
+  const blasterGroup = new THREE.Group();
+  blasterGroup.position.set(0.32, 0.98, 0.26);
+  blasterGroup.visible = false;
+  {
+    const gunMetal = getPlasticMaterial('#334155', 0.28, 0.68);
+    const shroudRed = getPlasticMaterial('#ef4444', 0.16, 0.22);
+    const whiteRail = getPlasticMaterial('#f8fafc', 0.18, 0.15);
+    const coreGlow = getPlasticMaterial('#fef08a', 0.08, 0.1, '#ff2d55', 0.95);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.24, 0.56), gunMetal);
+    body.position.set(0, 0, 0.22);
+    const shroud = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.17, 0.42), shroudRed);
+    shroud.position.set(0, 0.02, 0.26);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.075, 0.44), whiteRail);
+    rail.position.set(0, 0.15, 0.22);
+    const coil1 = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.07, 12), coreGlow);
+    coil1.rotation.x = Math.PI / 2;
+    coil1.position.set(0, 0.02, 0.46);
+    const coil2 = coil1.clone();
+    coil2.position.z = 0.58;
+    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.09, 0.18, 12), gunMetal);
+    muzzle.rotation.x = Math.PI / 2;
+    muzzle.position.set(0, 0.02, 0.7);
+    const glowTip = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), coreGlow);
+    glowTip.position.set(0, 0.02, 0.78);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.14), gunMetal);
+    grip.position.set(0, -0.16, 0.06);
+    grip.rotation.x = 0.22;
+    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.2, 10), whiteRail);
+    scope.rotation.x = Math.PI / 2;
+    scope.position.set(0, 0.22, 0.14);
+    blasterGroup.add(body, shroud, rail, coil1, coil2, muzzle, glowTip, grip, scope);
+  }
+  bodyRoot.add(blasterGroup);
+
+  function restoreInvincMaterials(): void {
+    for (const entry of invincMatSaved) {
+      entry.mesh.material = entry.origMat;
+      entry.clonedMat.dispose();
+    }
+    invincMatSaved = [];
+  }
+
+  function applyInvincMaterials(): void {
+    if (invincMatSaved.length > 0) return;
+    const roots = [headPivot, torsoPivot, leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot];
+    for (const root of roots) {
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const m = obj.material;
+        if (m instanceof THREE.MeshPhysicalMaterial || m instanceof THREE.MeshStandardMaterial) {
+          const cloned = m.clone();
+          invincMatSaved.push({ mesh: obj, origMat: m, clonedMat: cloned });
+          obj.material = cloned;
+        }
+      });
+    }
+  }
+
   function clearGroup(target: THREE.Group): void {
     while (target.children.length > 0) {
       target.remove(target.children[0]);
@@ -351,6 +476,7 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
   }
 
   function setLoadout(loadout: MinifigLoadout): void {
+    restoreInvincMaterials();
     clearGroup(headPivot);
     clearGroup(torsoPivot);
     clearGroup(leftArmPivot);
@@ -650,9 +776,82 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
       leftLegPivot.rotation.x = 0;
       rightLegPivot.rotation.x = 0;
     }
+
+    // Power-up visuals: temporary jetpack + GLSL flames
+    jetpackGroup.visible = powerJetpack;
+    if (powerJetpack) {
+      jetpackGroup.position.y = 0.90 + bodyRoot.position.y * 0.2;
+      if (jetpackThrustTimer > 0) jetpackThrustTimer = Math.max(0, jetpackThrustTimer - dt);
+      const firing = powerThrusting || jetpackThrustTimer > 0;
+      jetFlameMat.uniforms.uTime.value = time;
+      jetFlameMat.uniforms.uIntensity.value = firing ? 1.0 : 0.0;
+      for (const fl of jetFlames) {
+        fl.visible = firing;
+        if (firing) {
+          const sx = 0.92 + Math.sin(time * 42) * 0.14;
+          const sy = 0.95 + Math.sin(time * 36 + 1.1) * 0.28 + (jetpackThrustTimer > 0 ? 0.35 : 0);
+          fl.scale.set(sx, sy, sx);
+        }
+      }
+    } else {
+      jetpackThrustTimer = 0;
+    }
+
+    // Power-up visuals: big blaster gun held forward with kickback recoil
+    blasterGroup.visible = powerBlaster;
+    if (powerBlaster) {
+      if (blasterRecoilTimer > 0) blasterRecoilTimer = Math.max(0, blasterRecoilTimer - dt);
+      const recoil = blasterRecoilTimer / 0.14;
+      rightArmPivot.rotation.x = -1.48 - recoil * 0.24;
+      blasterGroup.position.set(0.32, 0.98 + bodyRoot.position.y * 0.25, 0.28 - recoil * 0.14);
+      blasterGroup.rotation.x = -recoil * 0.18;
+    }
+
+    // Power-up visuals: glowing, pulsating green / yellow / pink invincibility flash!
+    if (powerInvincible) {
+      applyInvincMaterials();
+      const cycle = (time * 5.2) % INVINC_COLORS.length;
+      const i0 = Math.floor(cycle);
+      const i1 = (i0 + 1) % INVINC_COLORS.length;
+      const frac = cycle - i0;
+      invincBlendColor.copy(INVINC_COLORS[i0]).lerp(INVINC_COLORS[i1], frac);
+      const pulse = 0.72 + Math.sin(time * 18) * 0.42;
+      for (const entry of invincMatSaved) {
+        entry.clonedMat.emissive.copy(invincBlendColor);
+        entry.clonedMat.emissiveIntensity = pulse;
+      }
+    } else if (invincMatSaved.length > 0) {
+      restoreInvincMaterials();
+    }
+  }
+
+  function setPowerEffects(next: MinifigPowerState): void {
+    powerInvincible = next.invincible;
+    powerJetpack = next.jetpack;
+    powerBlaster = next.blaster;
+    powerThrusting = Boolean(next.thrusting);
+    if (!powerInvincible && invincMatSaved.length > 0) {
+      restoreInvincMaterials();
+    }
+  }
+
+  function triggerBlasterRecoil(): void {
+    blasterRecoilTimer = 0.14;
+  }
+
+  function triggerJetpackThrust(duration = 0.28): void {
+    jetpackThrustTimer = Math.max(jetpackThrustTimer, duration);
   }
 
   setLoadout(initialLoadout);
 
-  return { group, setLoadout, setPose, update };
+  return {
+    group,
+    setLoadout,
+    setPose,
+    setPowerEffects,
+    triggerBlasterRecoil,
+    triggerJetpackThrust,
+    update,
+  };
 }

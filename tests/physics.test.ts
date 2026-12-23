@@ -508,4 +508,21 @@ describe('physics', () => {
     expect(fullHold).toBeGreaterThan(2.95);
     expect(fullHold).toBeLessThan(3.35);
   });
+
+  it('moves 25% faster while invincibility power-up is active', () => {
+    const stretch = makeStretch({
+      platforms: [{ id: 'p0', x: -2, y: 0, w: 40, h: 1, kind: 'solid', colorIndex: 0 }],
+    });
+    const normal = createRunnerState(stretch);
+    const boosted = createRunnerState(stretch);
+    boosted.invinciblePowerTimer = PHYSICS_CONSTANTS.invincibilityDuration;
+
+    for (let i = 0; i < 60; i++) {
+      stepRunner(normal, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+      stepRunner(boosted, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    }
+
+    expect(boosted.vx).toBeCloseTo(PHYSICS_CONSTANTS.runSpeed * 1.25, 2);
+    expect(boosted.x).toBeGreaterThan(normal.x * 1.22);
+  });
 });

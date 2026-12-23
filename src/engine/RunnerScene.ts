@@ -27,6 +27,11 @@ import {
   getPlusTenTexture,
 } from './BrickMaterials';
 import { createMinifig, type MinifigController } from './MinifigBuilder';
+import {
+  createEnergyRingShaderMaterial,
+  createLaserBoltShaderMaterial,
+  createPowerOrbShaderMaterial,
+} from './PowerUpShaders';
 
 type ParticleKind = 'shard' | 'sparkle' | 'puff';
 
@@ -312,8 +317,8 @@ export class RunnerScene {
   private readonly flashes: FlashSprite[] = [];
   private readonly badges: FloatingBadge[] = [];
   private readonly auraMesh: THREE.Mesh;
-  private readonly laserGeo = new THREE.CapsuleGeometry(0.11, 0.56, 4, 8);
-  private readonly laserMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+  private readonly laserGeo = new THREE.CapsuleGeometry(0.12, 0.62, 4, 8);
+  private readonly laserMat = createLaserBoltShaderMaterial('#ffffff', '#ff2d55');
   private readonly laserOuterMat = new THREE.MeshBasicMaterial({
     color: '#ff3b30',
     transparent: true,
@@ -321,6 +326,9 @@ export class RunnerScene {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
+  private powerShaderMats: THREE.ShaderMaterial[] = [];
+  private invincTrailTimer = 0;
+  private jetpackTrailTimer = 0;
   private activeLiquid: LiquidKind | null = null;
   private lavaBackTex: THREE.Texture | null = null;
   private lavaFrontTex: THREE.Texture | null = null;
@@ -451,6 +459,8 @@ export class RunnerScene {
     this.platformZ.clear();
     this.studMeshes.clear();
     this.powerUpMeshes.clear();
+    for (const sm of this.powerShaderMats) sm.dispose();
+    this.powerShaderMats = [];
     this.propMeshes.clear();
     this.propBounceTimers.clear();
     this.hazardMeshes.clear();
@@ -688,32 +698,24 @@ export class RunnerScene {
       glowSprite.name = 'pu-glow';
       pg.add(glowSprite);
 
-      // Glossy translucent crystal containment orb
+      const secondary =
+        pu.kind === 'invincibility' ? '#ec4899' : pu.kind === 'lasers' ? '#fef08a' : '#a78bfa';
+
+      // Iridescent Fresnel GLSL containment orb (smooth & lightweight on mobile)
+      const orbMat = createPowerOrbShaderMaterial(accent, secondary);
+      this.powerShaderMats.push(orbMat);
       const bubble = new THREE.Mesh(
-        new THREE.SphereGeometry(0.76, 22, 16),
-        new THREE.MeshPhysicalMaterial({
-          color: accent,
-          roughness: 0.08,
-          metalness: 0.05,
-          transparent: true,
-          opacity: 0.24,
-          clearcoat: 1,
-          clearcoatRoughness: 0.05,
-          depthWrite: false,
-        }),
+        new THREE.SphereGeometry(0.76, 18, 14),
+        orbMat,
       );
       pg.add(bubble);
 
-      // Sleek luminous orbital ring
+      // Animated pulsing GLSL energy orbital ring
+      const ringMat = createEnergyRingShaderMaterial(accent);
+      this.powerShaderMats.push(ringMat);
       const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.79, 0.045, 10, 32),
-        new THREE.MeshBasicMaterial({
-          color: accent,
-          transparent: true,
-          opacity: 0.85,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        }),
+        new THREE.TorusGeometry(0.81, 0.052, 8, 28),
+        ringMat,
       );
       halo.rotation.x = Math.PI * 0.24;
       halo.name = 'pu-halo';
@@ -1620,14 +1622,108 @@ export class RunnerScene {
 
   /** Radiant power-up pickup burst matched to invincibility / lasers / infinite-jumps. */
   powerUpEffect(x: number, y: number, kind: PowerUpKind): void {
-    const color =
-      kind === 'invincibility' ? '#fde047' : kind === 'lasers' ? '#fb7185' : '#38bdf8';
-    this.spawnFlash(x, y, color, 2.6, 0.26);
-    this.spawnRing(x, y, 0.66, color, 0.5, 3.6, 0.44);
-    this.spawnRing(x, y, 0.67, '#ffffff', 0.3, 2.4, 0.3);
-    this.sparkleBurst(x, y, color, 10, 1.2, 0.64);
-    this.sparkleBurst(x, y, '#ffffff', 6, 0.9, 0.42);
+    if (kind === 'invincibility') {
+      this.spawnFlash(x, y, '#facc15', 2.6, 0.28);
+      this.spawnRing(x, y, 0.66, '#22c55e', 0.5, 3.6, 0.44);
+      this.spawnRing(x, y, 0.67, '#ec4899', 0.34, 2.7, 0.34);
+      this.sparkleBurst(x, y, '#22c55e', 6, 1.2, 0.62);
+      this.sparkleBurst(x, y, '#facc15', 6, 1.1, 0.56);
+      this.sparkleBurst(x, y, '#ec4899', 6, 1.0, 0.52);
+    } else {
+      const color = kind === 'lasers' ? '#fb7185' : '#38bdf8';
+      this.spawnFlash(x, y, color, 2.6, 0.26);
+      this.spawnRing(x, y, 0.66, color, 0.5, 3.6, 0.44);
+      this.spawnRing(x, y, 0.67, '#ffffff', 0.3, 2.4, 0.3);
+      this.sparkleBurst(x, y, color, 10, 1.2, 0.64);
+      this.sparkleBurst(x, y, '#ffffff', 6, 0.9, 0.42);
+    }
     this.shake(0.18, 0.15);
+  }
+
+  /** Crisp muzzle flash & blaster kickback when firing a laser bolt. */
+  laserMuzzleFlash(x: number, y: number): void {
+    this.minifig.triggerBlasterRecoil?.();
+    this.spawnFlash(x, y, '#fef08a', 1.35, 0.14);
+    this.sparkleBurst(x, y, '#fb7185', 4, 0.75, 0.28);
+  }
+
+  /** Explosive plasma blast when a laser bolt hits a mob (flash + shockwave + fiery shards + smoke). */
+  laserExplosion(x: number, y: number): void {
+    this.spawnFlash(x, y, '#ffffff', 2.8, 0.22, 0.76);
+    this.spawnFlash(x, y, '#f97316', 3.4, 0.32, 0.74);
+    this.spawnRing(x, y, 0.7, '#fde047', 0.48, 3.6, 0.38);
+    this.spawnRing(x, y, 0.71, '#ef4444', 0.34, 2.8, 0.3);
+    this.puffBurst(x, y, '#334155', 5, 2.1, 0.78);
+    this.puffBurst(x, y + 0.1, '#fdba74', 4, 1.8, 0.58);
+    this.sparkleBurst(x, y, '#fef08a', 8, 1.35, 0.52);
+
+    let hotMat = this.particleMats.get('#ff4500');
+    if (!hotMat) {
+      hotMat = getPlasticMaterial('#ff4500', 0.12, 0.1, '#fef08a', 0.9);
+      this.particleMats.set('#ff4500', hotMat);
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+      const spd = 4.2 + Math.random() * 5.2;
+      const m = new THREE.Mesh(this.shardGeo, hotMat);
+      m.position.set(x, y, 0.72);
+      this.fxGroup.add(m);
+      this.particles.push({
+        obj: m,
+        kind: 'shard',
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd + 1.8,
+        vz: (Math.random() - 0.5) * 1.8,
+        gravity: 13,
+        baseScale: 1.05 + Math.random() * 0.6,
+        spin: 8,
+        life: 0,
+        maxLife: 0.42 + Math.random() * 0.24,
+      });
+    }
+    const sprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: getPlusTenTexture(),
+        transparent: true,
+        depthTest: false,
+      }),
+    );
+    sprite.position.set(x, y + 0.75, 0.9);
+    sprite.scale.set(1.45, 0.82, 1);
+    sprite.renderOrder = 350;
+    this.fxGroup.add(sprite);
+    this.badges.push({ sprite, life: 0, maxLife: 0.88 });
+    this.shake(0.24, 0.18);
+  }
+
+  /** Fiery thruster flare + billowing smoke burst from the temporary jetpack on jump. */
+  jetpackBurst(x: number, y: number): void {
+    this.minifig.triggerJetpackThrust?.(0.32);
+    this.spawnFlash(x, y + 0.25, '#fb923c', 1.65, 0.18);
+    this.puffBurst(x, y + 0.1, '#f1f5f9', 4, 1.5, 0.58);
+    this.puffBurst(x, y + 0.05, '#94a3b8', 3, 1.2, 0.68);
+    let fireMat = this.particleMats.get('#f97316');
+    if (!fireMat) {
+      fireMat = getPlasticMaterial('#f97316', 0.12, 0.08, '#fde047', 0.9);
+      this.particleMats.set('#f97316', fireMat);
+    }
+    for (let i = 0; i < 6; i++) {
+      const m = new THREE.Mesh(this.shardGeo, fireMat);
+      m.position.set(x + (Math.random() - 0.5) * 0.3, y + 0.25, 0.42);
+      this.fxGroup.add(m);
+      this.particles.push({
+        obj: m,
+        kind: 'shard',
+        vx: (Math.random() - 0.5) * 2.4,
+        vy: -3.2 - Math.random() * 2.8,
+        vz: (Math.random() - 0.5) * 0.8,
+        gravity: 4,
+        baseScale: 0.65 + Math.random() * 0.35,
+        spin: 7,
+        life: 0,
+        maxLife: 0.28 + Math.random() * 0.14,
+      });
+    }
   }
 
   /** Juicy themed interaction VFX for bouncy mushrooms/drums, smashed crates/chests, and boost rings! */
@@ -2192,18 +2288,59 @@ export class RunnerScene {
       }
     }
 
-    // Glowing golden shield aura around the minifig during invincibility power-up
-    if (state.invinciblePowerTimer > 0) {
-      this.auraMesh.visible = true;
-      this.auraMesh.position.set(
-        this.minifig.group.position.x,
-        this.minifig.group.position.y + state.h * 0.5,
-        this.minifig.group.position.z + 0.05,
-      );
-      const pulse = 1.0 + Math.sin(this.time * 14) * 0.1;
-      this.auraMesh.scale.setScalar(pulse);
+    // Advance lightweight GLSL shader uniforms once per frame (smooth on mobile)
+    this.laserMat.uniforms.uTime.value = this.time;
+    for (const sm of this.powerShaderMats) {
+      sm.uniforms.uTime.value = this.time;
+    }
+
+    // Drop the old invincibility bubble: character itself glows & flashes green/yellow/pink!
+    this.auraMesh.visible = false;
+    const isInvinc = state.invinciblePowerTimer > 0;
+    const hasJetpack = state.infiniteJumpsPowerTimer > 0;
+    const hasBlaster = state.lasersPowerTimer > 0;
+    const isJetThrusting = hasJetpack && !state.grounded && state.vy > 0.2;
+    this.minifig.setPowerEffects?.({
+      invincible: isInvinc,
+      jetpack: hasJetpack,
+      blaster: hasBlaster,
+      thrusting: isJetThrusting,
+    });
+
+    if (isInvinc) {
+      this.invincTrailTimer -= dt;
+      if (this.invincTrailTimer <= 0) {
+        this.invincTrailTimer = 0.055;
+        const flashColors = ['#22c55e', '#facc15', '#ec4899'];
+        const col = flashColors[Math.floor(this.time * 9) % 3];
+        this.sparkleBurst(
+          this.minifig.group.position.x - state.facing * 0.25,
+          this.minifig.group.position.y + state.h * (0.25 + Math.random() * 0.55),
+          col,
+          2,
+          0.72,
+          0.32,
+        );
+      }
     } else {
-      this.auraMesh.visible = false;
+      this.invincTrailTimer = 0;
+    }
+
+    if (isJetThrusting) {
+      this.jetpackTrailTimer -= dt;
+      if (this.jetpackTrailTimer <= 0) {
+        this.jetpackTrailTimer = 0.05;
+        this.puffBurst(
+          this.minifig.group.position.x - state.facing * 0.28,
+          this.minifig.group.position.y + 0.42,
+          Math.random() < 0.5 ? '#f1f5f9' : '#fed7aa',
+          1,
+          0.9,
+          0.42,
+        );
+      }
+    } else {
+      this.jetpackTrailTimer = 0;
     }
 
     this.minifig.group.visible =

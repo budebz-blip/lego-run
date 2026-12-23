@@ -524,14 +524,16 @@ function loop(ts: number): void {
             saveState({ ...save, studs: save.studs + ev.value });
           }
           scenes.runnerScene.propInteractEffect(ev.id, ev.interaction, ev.x, ev.y, ev.color);
-        } else if (ev.type === 'laser-hit' || ev.type === 'star-smash') {
+        } else if (ev.type === 'laser-fire') {
+          scenes.runnerScene.laserMuzzleFlash(ev.x, ev.y);
+        } else if (ev.type === 'laser-hit') {
           levelEarnedStuds += ev.value;
           saveState({ ...save, studs: save.studs + ev.value });
-          scenes.runnerScene.stompEffect(
-            ev.x,
-            ev.y,
-            ev.type === 'laser-hit' ? '#ef4444' : '#facc15',
-          );
+          scenes.runnerScene.laserExplosion(ev.x, ev.y);
+        } else if (ev.type === 'star-smash') {
+          levelEarnedStuds += ev.value;
+          saveState({ ...save, studs: save.studs + ev.value });
+          scenes.runnerScene.stompEffect(ev.x, ev.y, '#facc15');
         } else if (ev.type === 'slime-bop') {
           levelEarnedStuds += ev.value;
           saveState({ ...save, studs: save.studs + ev.value });
@@ -539,8 +541,16 @@ function loop(ts: number): void {
         } else if (ev.type === 'vault') {
           scenes.runnerScene.puffBurst(ev.x, ev.y, '#f8fafc', 4, 1.5, 0.5);
           scenes.runnerScene.sparkleBurst(ev.x, ev.y + 0.3, '#fef08a', 4, 0.75, 0.4);
+        } else if (ev.type === 'jump') {
+          if (runnerState.infiniteJumpsPowerTimer > 0) {
+            scenes.runnerScene.jetpackBurst(runnerState.x, runnerState.y);
+          }
         } else if (ev.type === 'double-jump') {
-          scenes.runnerScene.doubleJumpEffect(ev.x, ev.y);
+          if (runnerState.infiniteJumpsPowerTimer > 0) {
+            scenes.runnerScene.jetpackBurst(ev.x, ev.y);
+          } else {
+            scenes.runnerScene.doubleJumpEffect(ev.x, ev.y);
+          }
         } else if (ev.type === 'spring') {
           scenes.runnerScene.springEffect(runnerState.x, runnerState.y);
         } else if (ev.type === 'wall-jump') {
