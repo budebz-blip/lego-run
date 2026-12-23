@@ -63,8 +63,14 @@ export function renderPuzzleOverlay(
   let mistakes = 0;
   let solved = false;
   let totalMistakes = 0;
+  let softLocked = false;
+  let hideTimer: number | null = null;
+  let unlockTimer: number | null = null;
+  let flashTimer: number | null = null;
+  let tickInterval: number | null = null;
 
   container.innerHTML = `
+    <div class="puzzle-error-flash" id="puzzle-error-flash" hidden></div>
     <div class="puzzle-topbar">
       <div style="display:flex;gap:8px;align-items:center;">
         <button class="brick-btn white" id="btn-pz-map" style="padding:6px 12px;min-height:44px;" aria-label="Map">←</button>
@@ -72,17 +78,113 @@ export function renderPuzzleOverlay(
       </div>
       <span class="hud-pill"><span class="stud-dot"></span> <span id="pz-studs">${totalStuds}</span></span>
     </div>
-    <div class="puzzle-layout">
+    <div class="puzzle-layout" id="puzzle-layout">
       <div class="puzzle-board" id="puzzle-board"></div>
     </div>
+    <div class="puzzle-lock-badge" id="puzzle-lock-badge" hidden>5</div>
   `;
 
-  container.querySelector('#btn-pz-map')?.addEventListener('click', cb.onQuitToMap);
+  const layout = container.querySelector<HTMLElement>('#puzzle-layout')!;
   const board = container.querySelector<HTMLElement>('#puzzle-board')!;
+  const flashEl = container.querySelector<HTMLElement>('#puzzle-error-flash')!;
+  const badgeEl = container.querySelector<HTMLElement>('#puzzle-lock-badge')!;
+
+  const clearSoftLockTimers = (): void => {
+    if (hideTimer !== null) {
+      window.clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+    if (unlockTimer !== null) {
+      window.clearTimeout(unlockTimer);
+      unlockTimer = null;
+    }
+    if (flashTimer !== null) {
+      window.clearTimeout(flashTimer);
+      flashTimer = null;
+    }
+    if (tickInterval !== null) {
+      window.clearInterval(tickInterval);
+      tickInterval = null;
+    }
+  };
+
+  const triggerSoftLock = (): void => {
+    if (softLocked || solved) return;
+    softLocked = true;
+    clearSoftLockTimers();
+
+    cb.onMistake();
+
+    // Immediately block further taps on the board while the red flash plays
+    board.style.pointerEvents = 'none';
+
+    flashEl.hidden = false;
+    flashEl.classList.remove('is-flashing');
+    void flashEl.offsetWidth;
+    flashEl.classList.add('is-flashing');
+
+    flashTimer = window.setTimeout(() => {
+      flashEl.classList.remove('is-flashing');
+      flashEl.hidden = true;
+      flashTimer = null;
+    }, 560);
+
+    // Hide the puzzle UI so the crying minifig close-up takes center stage
+    hideTimer = window.setTimeout(() => {
+      if (!container.contains(layout)) {
+        clearSoftLockTimers();
+        return;
+      }
+      layout.classList.add('is-locked');
+      hideTimer = null;
+    }, 380);
+
+    let remaining = 5;
+    badgeEl.textContent = String(remaining);
+    badgeEl.hidden = false;
+    badgeEl.classList.remove('pop-tick');
+    void badgeEl.offsetWidth;
+    badgeEl.classList.add('pop-tick');
+
+    tickInterval = window.setInterval(() => {
+      if (!container.contains(badgeEl)) {
+        clearSoftLockTimers();
+        return;
+      }
+      remaining -= 1;
+      if (remaining > 0) {
+        badgeEl.textContent = String(remaining);
+        badgeEl.classList.remove('pop-tick');
+        void badgeEl.offsetWidth;
+        badgeEl.classList.add('pop-tick');
+      }
+    }, 1000);
+
+    unlockTimer = window.setTimeout(() => {
+      clearSoftLockTimers();
+      softLocked = false;
+      if (!container.contains(layout)) return;
+      layout.classList.remove('is-locked');
+      board.style.pointerEvents = '';
+      badgeEl.hidden = true;
+      badgeEl.classList.remove('pop-tick');
+    }, 5000);
+  };
+
+  container.querySelector('#btn-pz-map')?.addEventListener('click', () => {
+    clearSoftLockTimers();
+    cb.onQuitToMap();
+  });
 
   const finish = (): void => {
     if (solved) return;
     solved = true;
+    clearSoftLockTimers();
+    softLocked = false;
+    layout.classList.remove('is-locked');
+    board.style.pointerEvents = '';
+    badgeEl.hidden = true;
+
     const reward = totalMistakes === 0 ? 20 : 15;
     cb.onSolved(reward, totalMistakes > 0, puzzle.target.id);
 
@@ -98,58 +200,73 @@ export function renderPuzzleOverlay(
       <button class="brick-btn yellow pulse" id="btn-exit-pipe" style="font-size:24px;padding:10px 26px;" aria-label="Next">➔</button>
     `;
     board.appendChild(bar);
-    bar.querySelector('#btn-exit-pipe')?.addEventListener('click', cb.onExitPipe);
+    bar.querySelector('#btn-exit-pipe')?.addEventListener('click', () => {
+      clearSoftLockTimers();
+      cb.onExitPipe();
+    });
   };
 
   if (puzzle.type === 'read-to-picture') {
     mountReadToPicture(board, puzzle, () => {
+      if (softLocked || solved) return mistakes;
       totalMistakes++;
       mistakes++;
-      cb.onMistake();
+      triggerSoftLock();
       return mistakes;
     }, () => {
+      if (softLocked) return;
       cb.onCorrectSnap();
       finish();
     });
   } else if (puzzle.type === 'picture-to-word') {
     mountPictureToWord(board, puzzle, () => {
+      if (softLocked || solved) return mistakes;
       totalMistakes++;
       mistakes++;
-      cb.onMistake();
+      triggerSoftLock();
       return mistakes;
     }, () => {
+      if (softLocked) return;
       cb.onCorrectSnap();
       finish();
     });
   } else if (puzzle.type === 'grapheme-scramble') {
     mountGraphemeScramble(board, puzzle, () => {
+      if (softLocked || solved) return;
       totalMistakes++;
-      cb.onMistake();
+      triggerSoftLock();
     }, () => {
+      if (softLocked) return;
       cb.onCorrectSnap();
     }, finish);
   } else if (puzzle.type === 'syllable-builder') {
     mountSyllableBuilder(board, puzzle, () => {
+      if (softLocked || solved) return;
       totalMistakes++;
-      cb.onMistake();
+      triggerSoftLock();
     }, () => {
+      if (softLocked) return;
       cb.onCorrectSnap();
     }, finish);
   } else if (puzzle.type === 'missing-brick') {
     mountMissingBrick(board, puzzle, () => {
+      if (softLocked || solved) return mistakes;
       totalMistakes++;
       mistakes++;
-      cb.onMistake();
+      triggerSoftLock();
       return mistakes;
     }, () => {
+      if (softLocked) return;
       cb.onCorrectSnap();
       finish();
     });
   } else {
     mountWordMatch(board, puzzle, () => {
+      if (softLocked || solved) return;
       totalMistakes++;
-      cb.onMistake();
+      triggerSoftLock();
     }, () => {
+      if (softLocked) return;
       cb.onCorrectSnap();
     }, finish);
   }

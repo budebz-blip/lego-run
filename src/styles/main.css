@@ -782,6 +782,13 @@ body {
   justify-content: flex-end;
   padding: 58px 14px 18px;
   pointer-events: none;
+  transition: opacity 0.3s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.puzzle-layout.is-locked {
+  opacity: 0;
+  transform: translateY(28px) scale(0.95);
+  pointer-events: none;
 }
 
 .puzzle-topbar {
@@ -1416,3 +1423,71 @@ body {
 .hud-pill.stud-pop {
   animation: studPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+/* Puzzle mistake 5s soft-lock feedback */
+.puzzle-error-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  background: radial-gradient(circle at center, rgba(239, 68, 68, 0.22) 0%, rgba(220, 38, 38, 0.62) 100%);
+  opacity: 0;
+}
+
+.puzzle-error-flash[hidden] {
+  display: none;
+}
+
+.puzzle-error-flash.is-flashing {
+  animation: puzzleErrorFlash 0.55s ease-out forwards;
+}
+
+@keyframes puzzleErrorFlash {
+  0% { opacity: 0; }
+  18% { opacity: 1; }
+  45% { opacity: 0.72; }
+  100% { opacity: 0; }
+}
+
+.puzzle-lock-badge {
+  position: fixed;
+  bottom: calc(var(--safe-bottom, 0px) + 26px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 55;
+  min-width: 72px;
+  height: 72px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(254, 242, 242, 0.94) 0%, rgba(254, 202, 202, 0.92) 100%);
+  backdrop-filter: blur(14px) saturate(1.25);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  border: 2.5px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 0 0 2px rgba(220, 38, 38, 0.45),
+    0 6px 0 rgba(185, 28, 28, 0.4),
+    0 14px 28px rgba(15, 23, 42, 0.34);
+  color: #b91c1c;
+  font-family: var(--font-display);
+  font-size: 38px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.puzzle-lock-badge[hidden] {
+  display: none;
+}
+
+.puzzle-lock-badge.pop-tick {
+  animation: lockBadgePop 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes lockBadgePop {
+  0% { transform: translateX(-50%) scale(1.32); opacity: 0.65; }
+  60% { transform: translateX(-50%) scale(0.95); opacity: 1; }
+  100% { transform: translateX(-50%) scale(1); opacity: 1; }
+}
+

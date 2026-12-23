@@ -582,6 +582,65 @@ export function createMinifigFaceDecalTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Expressive sad/crying face decal matching the exact 512×250 front head arc. */
+export function createMinifigCryingFaceDecalTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 250;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 512, 250);
+    const cx = 256;
+
+    // Glossy streaming tear bands beneath both eyes
+    for (const tx of [cx - 58, cx + 58]) {
+      const grad = ctx.createLinearGradient(0, 88, 0, 224);
+      grad.addColorStop(0, 'rgba(125, 211, 252, 0.95)');
+      grad.addColorStop(0.65, 'rgba(56, 189, 248, 0.88)');
+      grad.addColorStop(1, 'rgba(14, 165, 233, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.roundRect(tx - 16, 90, 32, 130, 16);
+      ctx.fill();
+
+      // White specular highlight inside tear stream
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.beginPath();
+      ctx.roundRect(tx - 8, 98, 7, 72, 4);
+      ctx.fill();
+    }
+
+    // Sad angled eyebrows
+    ctx.strokeStyle = '#141414';
+    ctx.lineWidth = 10;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - 88, 56);
+    ctx.lineTo(cx - 34, 42);
+    ctx.moveTo(cx + 88, 56);
+    ctx.lineTo(cx + 34, 42);
+    ctx.stroke();
+
+    // Squeezed teary sad eyes (downward arched shut eyes)
+    ctx.lineWidth = 12;
+    for (const ex of [cx - 58, cx + 58]) {
+      ctx.beginPath();
+      ctx.arc(ex, 92, 22, 1.15 * Math.PI, 1.85 * Math.PI, false);
+      ctx.stroke();
+    }
+
+    // Big trembling sad frown mouth
+    ctx.lineWidth = 13;
+    ctx.beginPath();
+    ctx.arc(cx, 206, 56, 1.24 * Math.PI, 1.76 * Math.PI, false);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 /** High-resolution 512×512 printed torso decal with authentic LEGO-style linework & highlights. */
 export function createShirtTexture(
   style: string,

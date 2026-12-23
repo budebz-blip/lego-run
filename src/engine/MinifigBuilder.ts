@@ -2,7 +2,12 @@ import * as THREE from 'three';
 import { getPartById } from '../core/catalog';
 import type { MinifigLoadout } from '../core/types';
 import { getLegDecalTexture } from './AccessoryTextures';
-import { createMinifigFaceDecalTexture, createShirtTexture, getPlasticMaterial } from './BrickMaterials';
+import {
+  createMinifigCryingFaceDecalTexture,
+  createMinifigFaceDecalTexture,
+  createShirtTexture,
+  getPlasticMaterial,
+} from './BrickMaterials';
 import { createMaskedFaceDecalTexture } from './HeroTextures';
 import {
   buildBodyAccessory,
@@ -11,7 +16,7 @@ import {
   buildHeadAccessory,
 } from './MinifigAccessories';
 
-export type MinifigPose = 'idle' | 'run' | 'jump' | 'wall-slide' | 'pipe-in' | 'pipe-out' | 'cheer' | 'tilt';
+export type MinifigPose = 'idle' | 'run' | 'jump' | 'wall-slide' | 'pipe-in' | 'pipe-out' | 'cheer' | 'tilt' | 'cry';
 
 export interface MinifigController {
   group: THREE.Group;
@@ -47,6 +52,7 @@ const sharedFaceDecalGeo = new THREE.CylinderGeometry(
   (2 * Math.PI) / 3,
 );
 const sharedFaceDecalTex = createMinifigFaceDecalTexture();
+const sharedCryingFaceTex = createMinifigCryingFaceDecalTexture();
 const maskedTexCache = new Map<string, THREE.CanvasTexture>();
 function getMaskTexture(style: string): THREE.CanvasTexture | null {
   if (maskedTexCache.has(style)) return maskedTexCache.get(style)!;
@@ -335,6 +341,8 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
   let pose: MinifigPose = 'idle';
   let time = 0;
   let poseTimer = 0;
+  let faceDecalMat: THREE.MeshPhysicalMaterial | null = null;
+  let defaultFaceTex: THREE.Texture = sharedFaceDecalTex;
 
   function clearGroup(target: THREE.Group): void {
     while (target.children.length > 0) {
@@ -371,20 +379,19 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
 
     // Crisp 1:1 undistorted transparent face decal (or hero mask decal)
     const maskTex = getMaskTexture(hairPart?.style ?? '');
-    const faceDecal = new THREE.Mesh(
-      sharedFaceDecalGeo,
-      new THREE.MeshPhysicalMaterial({
-        map: maskTex ?? sharedFaceDecalTex,
-        transparent: true,
-        depthWrite: false,
-        roughness: 0.32,
-        metalness: 0.0,
-        clearcoat: 0.18,
-        clearcoatRoughness: 0.3,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-      }),
-    );
+    defaultFaceTex = maskTex ?? sharedFaceDecalTex;
+    faceDecalMat = new THREE.MeshPhysicalMaterial({
+      map: pose === 'cry' ? sharedCryingFaceTex : defaultFaceTex,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.32,
+      metalness: 0.0,
+      clearcoat: 0.18,
+      clearcoatRoughness: 0.3,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    const faceDecal = new THREE.Mesh(sharedFaceDecalGeo, faceDecalMat);
     headPivot.add(faceDecal);
 
     // Solid classic top stud
@@ -563,6 +570,13 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
   function setPose(next: MinifigPose): void {
     pose = next;
     poseTimer = 0;
+    if (faceDecalMat) {
+      const targetTex = next === 'cry' ? sharedCryingFaceTex : defaultFaceTex;
+      if (faceDecalMat.map !== targetTex) {
+        faceDecalMat.map = targetTex;
+        faceDecalMat.needsUpdate = true;
+      }
+    }
   }
 
   function update(dt: number): void {
@@ -572,6 +586,9 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
     bodyRoot.position.y *= 0.85;
     headPivot.rotation.z *= 0.85;
     headPivot.rotation.y *= 0.85;
+    headPivot.rotation.x *= 0.85;
+    leftArmPivot.rotation.z *= 0.85;
+    rightArmPivot.rotation.z *= 0.85;
 
     if (pose === 'run') {
       const s = Math.sin(time * 14);
@@ -598,6 +615,19 @@ export function createMinifig(initialLoadout: MinifigLoadout): MinifigController
       rightArmPivot.rotation.x = -2.45 - Math.sin(time * 16) * 0.22;
       leftLegPivot.rotation.x = 0;
       rightLegPivot.rotation.x = 0;
+    } else if (pose === 'cry') {
+      // Slump down low, tremble head in sadness, and rub both eyes alternately!
+      const sob = Math.abs(Math.sin(time * 9.5));
+      bodyRoot.position.y = -0.14 + sob * 0.045;
+      headPivot.rotation.x = 0.22 + sob * 0.06;
+      headPivot.rotation.z = Math.sin(time * 7.5) * 0.09;
+      headPivot.rotation.y = Math.sin(time * 5.0) * 0.08;
+      leftArmPivot.rotation.x = -2.32 + Math.sin(time * 12) * 0.2;
+      rightArmPivot.rotation.x = -2.32 - Math.sin(time * 12) * 0.2;
+      leftArmPivot.rotation.z = -0.46 + Math.sin(time * 12) * 0.1;
+      rightArmPivot.rotation.z = 0.46 - Math.sin(time * 12) * 0.1;
+      leftLegPivot.rotation.x = -0.18;
+      rightLegPivot.rotation.x = 0.18;
     } else if (pose === 'tilt') {
       headPivot.rotation.z = Math.sin(Math.min(poseTimer * 8, Math.PI)) * 0.38;
       headPivot.rotation.y = Math.sin(Math.min(poseTimer * 6, Math.PI)) * 0.18;
