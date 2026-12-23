@@ -1,6 +1,7 @@
 import type {
   ActivePlatformState,
   RunnerEvent,
+  RunnerHazard,
   RunnerState,
   RunnerStretch,
   StretchPlatform,
@@ -71,6 +72,36 @@ export function getPlatformPositionAt(
   return { x: p.x, y: p.y };
 }
 
+/** Deterministic world position of a hazard at time `elapsed` (shared by physics & renderer). */
+export function getHazardPositionAt(
+  h: RunnerHazard,
+  elapsed: number,
+): { x: number; y: number; angle: number } {
+  const speed = h.speed ?? 2.2;
+  const range = h.range ?? 1.8;
+  const phase = h.phase ?? 0;
+  if (h.motion === 'bob-y') {
+    const s = Math.sin(elapsed * speed + phase);
+    return { x: h.x, y: h.y + s * range, angle: Math.cos(elapsed * speed + phase) >= 0 ? 0 : Math.PI };
+  }
+  if (h.motion === 'patrol-x') {
+    return {
+      x: h.x + Math.sin(elapsed * speed + phase) * range,
+      y: h.y + Math.sin(elapsed * speed * 2 + phase) * 0.24,
+      angle: 0,
+    };
+  }
+  if (h.motion === 'orbit') {
+    const a = elapsed * speed + phase;
+    return {
+      x: h.x + Math.cos(a) * range,
+      y: h.y + Math.sin(a) * range,
+      angle: a,
+    };
+  }
+  return { x: h.x, y: h.y, angle: 0 };
+}
+
 export function createRunnerState(
   stretch: RunnerStretch,
   initialHearts: number = PHYSICS_CONSTANTS.maxHearts,
@@ -113,6 +144,7 @@ export function createRunnerState(
     lasers: [],
     collectedPowerUpIds: new Set<string>(),
     triggeredPropIds: new Set<string>(),
+    smashedHazardIds: new Set<string>(),
     respawnFreezeTimer: 0,
     runStuds: 0,
     collectedStudIds: new Set<string>(),
@@ -379,6 +411,30 @@ export function stepRunner(
     }
   }
   state.grounded = landed;
+
+  // 1c) Cave ceiling underside collision: head bonks cleanly off cavern ceilings instead of passing through!
+  for (const p of stretch.platforms) {
+    if (p.tier !== 'ceiling') continue;
+    const ap = state.platforms[p.id];
+    const ceilLeft = ap.x;
+    const ceilRight = ap.x + p.w;
+    const ceilBottom = ap.y;
+    const ceilTop = ap.y + p.h;
+    const overlapsX = pRight > ceilLeft + 0.06 && pLeft < ceilRight - 0.06;
+    if (!overlapsX) continue;
+    const headY = state.y + state.h;
+    const prevHeadY = prevY + state.h;
+    if (prevHeadY <= ceilBottom + 0.45 && headY >= ceilBottom && state.vy > 0) {
+      state.y = ceilBottom - state.h;
+      state.vy = -1.2;
+      events.push({ type: 'ceiling-bonk', x: state.x, y: ceilBottom });
+      break;
+    } else if (headY > ceilBottom && state.y < ceilTop && prevHeadY <= ceilBottom + 0.6) {
+      state.y = ceilBottom - state.h;
+      if (state.vy > 0) state.vy = -1.0;
+      break;
+    }
+  }
 
   // 2) Solid vertical side collisions against 'wall' platforms (enables wall-slide & wall-kick!)
   state.wallSlideDir = 0;
@@ -648,17 +704,81 @@ export function stepRunner(
     }
   }
 
-  // Gap fall / World 5 lava hazard check
-  const hasLava = stretch.world === 5;
-  const fallThreshold = hasLava ? PHYSICS_CONSTANTS.lavaSurfaceY - 0.35 : PHYSICS_CONSTANTS.fallLimitY;
+  // Avoidable hazards (spikes, leaping fireballs, firebars, spiky bees, pufferfish, sawblades, thunder sparks...)
+  if (stretch.hazards) {
+    for (const h of stretch.hazards) {
+      if (state.smashedHazardIds.has(h.id)) continue;
+      const pos = getHazardPositionAt(h, state.elapsed);
+      // Firebar checks 3 glowing orbs along its rotating arm; other hazards check their single bounds
+      const testPoints: { x: number; y: number; rx: number; ry: number }[] =
+        h.kind === 'firebar'
+          ? [0.45, 0.72, 1.0].map((f) => ({
+              x: h.x + (pos.x - h.x) * f,
+              y: h.y + (pos.y - h.y) * f,
+              rx: 0.32,
+              ry: 0.32,
+            }))
+          : [
+              {
+                x: pos.x,
+                y: h.motion === 'static' ? pos.y + h.h * 0.45 : pos.y,
+                rx: h.w * 0.4,
+                ry: h.h * 0.42,
+              },
+            ];
+
+      let hitPoint: { x: number; y: number } | null = null;
+      for (const pt of testPoints) {
+        const hitX = Math.abs(state.x - pt.x) < halfW + pt.rx;
+        const hitY = state.y < pt.y + pt.ry && state.y + state.h > pt.y - pt.ry;
+        if (hitX && hitY) {
+          hitPoint = pt;
+          break;
+        }
+      }
+
+      if (hitPoint) {
+        if (state.invinciblePowerTimer > 0) {
+          if (h.motion !== 'static' && h.kind !== 'firebar') {
+            state.smashedHazardIds.add(h.id);
+            state.runStuds += 10;
+            events.push({ type: 'star-smash', id: h.id, value: 10, x: hitPoint.x, y: hitPoint.y });
+          }
+          continue;
+        }
+        if (state.invulnTimer <= 0) {
+          state.hearts = Math.max(0, state.hearts - 1);
+          state.invulnTimer = PHYSICS_CONSTANTS.invulnDuration;
+          state.vy = Math.max(state.vy, 7.6);
+          state.grounded = false;
+          events.push({
+            type: 'hurt',
+            heartsLeft: state.hearts,
+            reason: 'hazard',
+            x: hitPoint.x,
+            y: hitPoint.y,
+          });
+          if (state.hearts <= 0) {
+            state.gameOver = true;
+            events.push({ type: 'game-over' });
+            return events;
+          }
+        }
+      }
+    }
+  }
+
+  // Gap fall / liquid (lava or water) hazard check
+  const liquid = stretch.liquid ?? (stretch.world === 5 ? 'lava' : undefined);
+  const fallThreshold = liquid ? PHYSICS_CONSTANTS.lavaSurfaceY - 0.35 : PHYSICS_CONSTANTS.fallLimitY;
   if (state.y < fallThreshold) {
     const splashX = state.x;
-    const splashY = hasLava ? PHYSICS_CONSTANTS.lavaSurfaceY : state.y;
+    const splashY = liquid ? PHYSICS_CONSTANTS.lavaSurfaceY : state.y;
     state.hearts = Math.max(0, state.hearts - 1);
     events.push({
       type: 'hurt',
       heartsLeft: state.hearts,
-      reason: hasLava ? 'lava' : 'gap',
+      reason: liquid ?? 'gap',
       x: splashX,
       y: splashY,
     });

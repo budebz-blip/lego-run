@@ -903,7 +903,6 @@ function pseudoRand(seed: number): number {
 
 const bodyTexCache = new Map<string, THREE.CanvasTexture>();
 const capTexCache = new Map<string, THREE.CanvasTexture>();
-let caveBgTexCache: THREE.CanvasTexture | null = null;
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -1210,9 +1209,12 @@ function getLegoTopCapTexture(
   return tex;
 }
 
-/** Rich dark crystalline cavern backdrop texture for Mario Run cave wall-jump shafts. */
-export function getCaveBackdropTexture(): THREE.CanvasTexture {
-  if (caveBgTexCache) return caveBgTexCache;
+const caveBgTexByStyle = new Map<string, THREE.CanvasTexture>();
+
+/** Rich dark cavern backdrop texture supporting classic crystal-blue or pitch-obsidian black styling. */
+export function getCaveBackdropTexture(style: 'blue' | 'obsidian' = 'blue'): THREE.CanvasTexture {
+  const cached = caveBgTexByStyle.get(style);
+  if (cached) return cached;
 
   const size = 512;
   const canvas = document.createElement('canvas');
@@ -1221,29 +1223,49 @@ export function getCaveBackdropTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const bg = ctx.createLinearGradient(0, 0, size, 0);
-    bg.addColorStop(0, '#0b1829');
-    bg.addColorStop(0.25, '#132742');
-    bg.addColorStop(0.5, '#183254');
-    bg.addColorStop(0.75, '#132742');
-    bg.addColorStop(1, '#0b1829');
+    if (style === 'obsidian') {
+      bg.addColorStop(0, '#07080c');
+      bg.addColorStop(0.25, '#11131a');
+      bg.addColorStop(0.5, '#171923');
+      bg.addColorStop(0.75, '#11131a');
+      bg.addColorStop(1, '#07080c');
+    } else {
+      bg.addColorStop(0, '#0b1829');
+      bg.addColorStop(0.25, '#132742');
+      bg.addColorStop(0.5, '#183254');
+      bg.addColorStop(0.75, '#132742');
+      bg.addColorStop(1, '#0b1829');
+    }
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, size, size);
 
     // Subtle vertical carved stone strata
     for (let i = 0; i < 10; i++) {
       const sx = (i / 10) * size + pseudoRand(i * 13) * 20;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(56, 189, 248, 0.04)' : 'rgba(2, 6, 23, 0.22)';
+      ctx.fillStyle =
+        style === 'obsidian'
+          ? i % 2 === 0
+            ? 'rgba(255, 255, 255, 0.025)'
+            : 'rgba(0, 0, 0, 0.34)'
+          : i % 2 === 0
+            ? 'rgba(56, 189, 248, 0.04)'
+            : 'rgba(2, 6, 23, 0.22)';
       ctx.fillRect(sx, 0, 26 + pseudoRand(i * 7) * 28, size);
     }
 
-    // Soft glowing cavern sparkles
+    // Soft glowing cavern mineral sparkles (warm amber-gold in obsidian caves, icy cyan in blue caves)
     for (let i = 0; i < 24; i++) {
       const x = pseudoRand(i * 19 + 5) * size;
       const y = pseudoRand(i * 37 + 11) * size;
       const r = 2 + pseudoRand(i * 7) * 3.5;
       const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3.5);
-      g.addColorStop(0, 'rgba(186, 230, 253, 0.65)');
-      g.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      if (style === 'obsidian') {
+        g.addColorStop(0, 'rgba(251, 191, 36, 0.42)');
+        g.addColorStop(1, 'rgba(249, 115, 22, 0)');
+      } else {
+        g.addColorStop(0, 'rgba(186, 230, 253, 0.65)');
+        g.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      }
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(x, y, r * 3.5, 0, Math.PI * 2);
@@ -1255,7 +1277,7 @@ export function getCaveBackdropTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  caveBgTexCache = tex;
+  caveBgTexByStyle.set(style, tex);
   return tex;
 }
 
@@ -1321,11 +1343,41 @@ function applyTerrainTextureWhenReady(
   );
 }
 
+/** Creates a flat 2D plane with very slightly rounded corners and normalized [0..1] UVs for seamless tiling. */
+function createRoundedPlaneGeometry(w: number, h: number, rTop: number, rBot: number): THREE.ShapeGeometry {
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+  const rt = Math.max(0, Math.min(rTop, hw * 0.45, hh * 0.45));
+  const rb = Math.max(0, Math.min(rBot, hw * 0.45, hh * 0.45));
+
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw + rb, -hh);
+  shape.lineTo(hw - rb, -hh);
+  if (rb > 0.001) shape.quadraticCurveTo(hw, -hh, hw, -hh + rb);
+  shape.lineTo(hw, hh - rt);
+  if (rt > 0.001) shape.quadraticCurveTo(hw, hh, hw - rt, hh);
+  shape.lineTo(-hw + rt, hh);
+  if (rt > 0.001) shape.quadraticCurveTo(-hw, hh, -hw, hh - rt);
+  shape.lineTo(-hw, -hh + rb);
+  if (rb > 0.001) shape.quadraticCurveTo(-hw, -hh, -hw + rb, -hh);
+
+  const geo = new THREE.ShapeGeometry(shape, 5);
+  const pos = geo.attributes.position;
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    uvs[i * 2] = (pos.getX(i) + hw) / Math.max(0.001, w);
+    uvs[i * 2 + 1] = (pos.getY(i) + hh) / Math.max(0.001, h);
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  return geo;
+}
+
 /**
  * Reworked 2D-plane platform combining:
  * - Gorgeous repeating Nano Banana Mario-style terrain textures (earth, sand, cave rock, lava basalt, castle stone, sky clouds)
- *   for grounded hills, cliffs, cave walls, and cavern ceilings!
+ *   with very slightly rounded outer edges so platforms look soft and organic!
  * - Playful LEGO brick textures kept for interactive/special platforms (spring, moving, crumble, pipe-base).
+ * - Optional obsidian-black cave rock styling for dark volcanic/castle caverns.
  */
 export function createLayeredPlatform2D(
   w: number,
@@ -1336,21 +1388,33 @@ export function createLayeredPlatform2D(
   baseRenderOrder = 0,
   visualHeight = h,
   anchorMode: 'down' | 'up' = 'down',
+  caveStyle: 'blue' | 'obsidian' = 'blue',
 ): THREE.Group {
   const group = new THREE.Group();
   const pal = WORLD_BRICK_PALETTES[world] ?? WORLD_BRICK_PALETTES[1];
+  const isObsidianWall = kind === 'wall' && caveStyle === 'obsidian';
 
   // Center of the visual mesh shifts downward for grounded hills or upward for cavern ceilings
   const extra = Math.max(0, visualHeight - h);
   const bodyCenterY = anchorMode === 'up' ? extra / 2 : -extra / 2;
 
-  // Soft palette-matched border frame (never harsh black!)
+  // Very slightly rounded edges: top corners on grounded hills, bottom corners on ceilings, all 4 on floating blocks
+  const baseRadius = Math.min(0.24, w * 0.14, h * 0.34);
+  const rTop = anchorMode === 'up' ? 0 : baseRadius;
+  const rBot = anchorMode === 'up' ? baseRadius : extra > 0.2 ? 0 : baseRadius;
+
+  // Soft palette-matched border frame (never harsh black except intentional obsidian rock!)
   const rimThickness = 0.09;
   const edgeMat = new THREE.MeshBasicMaterial({
-    color: kind === 'wall' ? '#24354a' : pal.border,
+    color: isObsidianWall ? '#0c0e14' : kind === 'wall' ? '#24354a' : pal.border,
   });
   const backOutline = new THREE.Mesh(
-    new THREE.PlaneGeometry(w + rimThickness, visualHeight + rimThickness * 0.5),
+    createRoundedPlaneGeometry(
+      w + rimThickness,
+      visualHeight + rimThickness * 0.5,
+      rTop > 0 ? rTop + 0.03 : 0,
+      rBot > 0 ? rBot + 0.03 : 0,
+    ),
     edgeMat,
   );
   backOutline.position.set(0, bodyCenterY - (anchorMode === 'down' ? rimThickness * 0.2 : 0), -0.008);
@@ -1362,9 +1426,17 @@ export function createLayeredPlatform2D(
   bodyTex.needsUpdate = true;
   bodyTex.repeat.set(Math.max(1, w / 2.6), Math.max(0.5, visualHeight / 2.6));
 
+  const bodyTint = isObsidianWall
+    ? isUpperTier
+      ? '#4a4e5c'
+      : '#5b6070'
+    : isUpperTier
+      ? pal.upperTint
+      : '#ffffff';
+
   const bodyMat = new THREE.MeshBasicMaterial({
     map: bodyTex,
-    color: isUpperTier ? pal.upperTint : '#ffffff',
+    color: bodyTint,
   });
 
   // Grounded natural terrain & cave walls upgrade seamlessly to Nano Banana Mario-style textures
@@ -1372,7 +1444,9 @@ export function createLayeredPlatform2D(
   if (useNaturalTerrain) {
     const texUrl =
       kind === 'wall'
-        ? './images/textures/cave-rock.jpg'
+        ? isObsidianWall
+          ? './images/textures/world-5-lava.jpg'
+          : './images/textures/cave-rock.jpg'
         : (WORLD_TERRAIN_FILES[world] ?? WORLD_TERRAIN_FILES[1]);
     const tileScale = kind === 'wall' ? 4.4 : 5.0;
     applyTerrainTextureWhenReady(
@@ -1383,7 +1457,10 @@ export function createLayeredPlatform2D(
     );
   }
 
-  const frontPlane = new THREE.Mesh(new THREE.PlaneGeometry(w, visualHeight), bodyMat);
+  const frontPlane = new THREE.Mesh(
+    createRoundedPlaneGeometry(w, visualHeight, rTop, rBot),
+    bodyMat,
+  );
   frontPlane.position.set(0, bodyCenterY, 0);
   frontPlane.renderOrder = baseRenderOrder + 2;
   group.add(frontPlane);
@@ -1399,9 +1476,12 @@ export function createLayeredPlatform2D(
       map: capTex,
       transparent: true,
       depthWrite: false,
-      color: isUpperTier ? '#dce6f2' : '#ffffff',
+      color: isObsidianWall ? '#474c5c' : isUpperTier ? '#dce6f2' : '#ffffff',
     });
-    const capPlane = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.1, capH), capMat);
+    const capPlane = new THREE.Mesh(
+      createRoundedPlaneGeometry(w + 0.08, capH, 0.14, 0.06),
+      capMat,
+    );
     capPlane.position.set(0, h / 2 - capH * 0.39, 0.012);
     capPlane.renderOrder = baseRenderOrder + 3;
     group.add(capPlane);
@@ -1568,15 +1648,22 @@ export function createPipe2D(
   return group;
 }
 
-const lavaTexCache = new Map<string, THREE.CanvasTexture>();
+const liquidTexCache = new Map<string, THREE.CanvasTexture>();
 
-/** Seamless tiling 2D Mario-style molten lava wave strip (back or front translucent layer). */
-export function getLavaWaveTexture(layer: 'back' | 'front'): THREE.CanvasTexture {
-  const cached = lavaTexCache.get(layer);
+/**
+ * Seamless tiling 2D liquid wave CREST strip (designed for a crisp ~1.15-unit tall strip right at the liquid surface
+ * so waves stay gentle and well-proportioned instead of stretched across the full ocean depth!).
+ */
+export function getLiquidWaveTexture(
+  kind: 'lava' | 'water',
+  layer: 'back' | 'front',
+): THREE.CanvasTexture {
+  const key = `${kind}-wave-${layer}`;
+  const cached = liquidTexCache.get(key);
   if (cached) return cached;
 
   const w = 512;
-  const h = 256;
+  const h = 128;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -1585,12 +1672,17 @@ export function getLavaWaveTexture(layer: 'back' | 'front'): THREE.CanvasTexture
   if (ctx) {
     ctx.clearRect(0, 0, w, h);
 
-    // Smooth periodic wave contour along top edge so wrapS tiles seamlessly
+    // Gentle, crisp Mario-style waves (~±10px on 128px strip → ~±0.09 world units!)
     const waveY = (x: number) => {
       const a = (x / w) * Math.PI * 2;
+      if (kind === 'water') {
+        return layer === 'front'
+          ? 28 + Math.sin(a * 3) * 8 + Math.cos(a * 6 + 0.6) * 3
+          : 24 + Math.sin(a * 3 + 1.6) * 7 + Math.cos(a * 5) * 3;
+      }
       return layer === 'front'
-        ? 38 + Math.sin(a * 2) * 14 + Math.cos(a * 3 + 0.9) * 6
-        : 32 + Math.sin(a * 2 + 1.8) * 12 + Math.cos(a * 4) * 5;
+        ? 30 + Math.sin(a * 2) * 9 + Math.cos(a * 4 + 0.8) * 3
+        : 26 + Math.sin(a * 2 + 1.9) * 8 + Math.cos(a * 3) * 3;
     };
 
     ctx.beginPath();
@@ -1601,45 +1693,58 @@ export function getLavaWaveTexture(layer: 'back' | 'front'): THREE.CanvasTexture
     ctx.lineTo(w, h);
     ctx.closePath();
 
-    const grad = ctx.createLinearGradient(0, 18, 0, h);
-    if (layer === 'front') {
+    const grad = ctx.createLinearGradient(0, 20, 0, h);
+    if (kind === 'water') {
+      if (layer === 'front') {
+        grad.addColorStop(0.0, 'rgba(125, 211, 252, 0.92)');
+        grad.addColorStop(0.32, 'rgba(14, 165, 233, 0.88)');
+        grad.addColorStop(1.0, 'rgba(2, 132, 199, 0.92)');
+      } else {
+        grad.addColorStop(0.0, '#38bdf8');
+        grad.addColorStop(0.4, '#0284c7');
+        grad.addColorStop(1.0, '#0369a1');
+      }
+    } else if (layer === 'front') {
       grad.addColorStop(0.0, '#fef08a');
-      grad.addColorStop(0.14, '#fb923c');
-      grad.addColorStop(0.45, '#ea580c');
-      grad.addColorStop(0.82, '#b91c1c');
-      grad.addColorStop(1.0, '#7f1d1d');
+      grad.addColorStop(0.24, '#fb923c');
+      grad.addColorStop(0.68, '#ea580c');
+      grad.addColorStop(1.0, '#dc2626');
     } else {
       grad.addColorStop(0.0, '#fde047');
-      grad.addColorStop(0.18, '#f97316');
-      grad.addColorStop(0.55, '#dc2626');
-      grad.addColorStop(1.0, '#7f1d1d');
+      grad.addColorStop(0.3, '#f97316');
+      grad.addColorStop(1.0, '#b91c1c');
     }
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // Glowing molten ribbons inside the lava body
+    // Crisp foam (water) or incandescent crust (lava) highlight along the wave top
     ctx.save();
     ctx.clip();
-    for (let row = 0; row < 4; row++) {
-      const baseY = 76 + row * 44;
-      ctx.strokeStyle = row === 0 ? 'rgba(254, 240, 138, 0.55)' : 'rgba(251, 146, 60, 0.34)';
-      ctx.lineWidth = row === 0 ? 10 : 7;
-      ctx.beginPath();
-      for (let x = 0; x <= w; x += 8) {
-        const a = (x / w) * Math.PI * 2;
-        const y = baseY + Math.sin(a * 2 + row * 1.4) * 9;
-        if (x === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-
-    // Bright incandescent crest highlight along the wave top
-    ctx.strokeStyle = layer === 'front' ? '#fffbeb' : '#fef08a';
-    ctx.lineWidth = layer === 'front' ? 9 : 7;
+    ctx.strokeStyle =
+      kind === 'water'
+        ? layer === 'front'
+          ? 'rgba(255, 255, 255, 0.92)'
+          : 'rgba(224, 242, 254, 0.78)'
+        : layer === 'front'
+          ? '#fffbeb'
+          : '#fef08a';
+    ctx.lineWidth = layer === 'front' ? 8 : 6;
     ctx.beginPath();
     for (let x = 0; x <= w; x += 4) {
       const y = waveY(x) + 3;
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Subtle secondary caustic / molten shimmer ribbon right under crest
+    ctx.strokeStyle =
+      kind === 'water' ? 'rgba(186, 230, 253, 0.42)' : 'rgba(254, 240, 138, 0.48)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 8) {
+      const a = (x / w) * Math.PI * 2;
+      const y = 76 + Math.sin(a * 3 + (layer === 'front' ? 0.5 : 2.1)) * 6;
       if (x === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
@@ -1651,13 +1756,46 @@ export function getLavaWaveTexture(layer: 'back' | 'front'): THREE.CanvasTexture
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  lavaTexCache.set(layer, tex);
+  liquidTexCache.set(key, tex);
   return tex;
 }
 
-/** Soft upward orange heat-glow strip sitting just above the lava surface. */
-export function getLavaHeatGlowTexture(): THREE.CanvasTexture {
-  const cached = lavaTexCache.get('glow');
+/** Deep vertical fill gradient below the liquid wave crest strip. */
+export function getLiquidBodyTexture(kind: 'lava' | 'water'): THREE.CanvasTexture {
+  const key = `${kind}-body`;
+  const cached = liquidTexCache.get(key);
+  if (cached) return cached;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const g = ctx.createLinearGradient(0, 0, 0, 256);
+    if (kind === 'water') {
+      g.addColorStop(0.0, '#0284c7');
+      g.addColorStop(0.3, '#0369a1');
+      g.addColorStop(0.75, '#075985');
+      g.addColorStop(1.0, '#0c4a6e');
+    } else {
+      g.addColorStop(0.0, '#dc2626');
+      g.addColorStop(0.28, '#b91c1c');
+      g.addColorStop(0.7, '#991b1b');
+      g.addColorStop(1.0, '#450a0a');
+    }
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 256);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  liquidTexCache.set(key, tex);
+  return tex;
+}
+
+/** Soft upward glow strip aligned directly with the liquid crest (warm molten glow for lava, gentle mist shimmer for water). */
+export function getLiquidGlowTexture(kind: 'lava' | 'water'): THREE.CanvasTexture {
+  const key = `${kind}-glow`;
+  const cached = liquidTexCache.get(key);
   if (cached) return cached;
 
   const canvas = document.createElement('canvas');
@@ -1666,15 +1804,21 @@ export function getLavaHeatGlowTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const g = ctx.createLinearGradient(0, 0, 0, 128);
-    g.addColorStop(0.0, 'rgba(251, 146, 60, 0)');
-    g.addColorStop(0.55, 'rgba(251, 146, 60, 0.22)');
-    g.addColorStop(0.88, 'rgba(253, 224, 71, 0.45)');
-    g.addColorStop(1.0, 'rgba(254, 240, 138, 0.58)');
+    if (kind === 'water') {
+      g.addColorStop(0.0, 'rgba(186, 230, 253, 0)');
+      g.addColorStop(0.65, 'rgba(125, 211, 252, 0.14)');
+      g.addColorStop(1.0, 'rgba(224, 242, 254, 0.34)');
+    } else {
+      g.addColorStop(0.0, 'rgba(251, 146, 60, 0)');
+      g.addColorStop(0.5, 'rgba(251, 146, 60, 0.22)');
+      g.addColorStop(0.86, 'rgba(253, 224, 71, 0.48)');
+      g.addColorStop(1.0, 'rgba(254, 240, 138, 0.62)');
+    }
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 64, 128);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  lavaTexCache.set('glow', tex);
+  liquidTexCache.set(key, tex);
   return tex;
 }

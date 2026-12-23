@@ -218,6 +218,38 @@ export interface RunnerSceneryProp {
   floating?: boolean;
 }
 
+export type LiquidKind = 'lava' | 'water';
+
+export type CaveStyle = 'blue' | 'obsidian';
+
+export type HazardKind =
+  | 'spikes'
+  | 'snap-plant'
+  | 'spiky-bee'
+  | 'pufferfish'
+  | 'sea-urchin'
+  | 'poison-spore'
+  | 'thorn-saw'
+  | 'thunder-spark'
+  | 'storm-cloud'
+  | 'fireball'
+  | 'firebar'
+  | 'ghost-flame'
+  | 'sawblade';
+
+export interface RunnerHazard {
+  id: string;
+  kind: HazardKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  motion: 'static' | 'bob-y' | 'patrol-x' | 'orbit';
+  range?: number;
+  speed?: number;
+  phase?: number;
+}
+
 export interface RunnerStretch {
   index: 0 | 1 | 2;
   world: WorldId;
@@ -228,8 +260,11 @@ export interface RunnerStretch {
   slimes: RunnerSlime[];
   powerUps?: RunnerPowerUp[];
   sceneryProps?: RunnerSceneryProp[];
+  hazards?: RunnerHazard[];
   caveZones?: CaveZone[];
   isFullCave?: boolean;
+  caveStyle?: CaveStyle;
+  liquid?: LiquidKind;
   endType: 'pipe' | 'flag';
   endX: number;
   endY: number;
@@ -334,6 +369,7 @@ export interface RunnerState {
   lasers: ActiveLaserState[];
   collectedPowerUpIds: Set<string>;
   triggeredPropIds: Set<string>;
+  smashedHazardIds: Set<string>;
   respawnFreezeTimer: number;
   runStuds: number;
   collectedStudIds: Set<string>;
@@ -350,6 +386,7 @@ export type RunnerEvent =
   | { type: 'jump' }
   | { type: 'double-jump'; x: number; y: number }
   | { type: 'wall-jump'; x: number; y: number; dir: 1 | -1 }
+  | { type: 'ceiling-bonk'; x: number; y: number }
   | { type: 'spring' }
   | { type: 'stud'; id: string; value: number; x: number; y: number; kind?: StudKind }
   | { type: 'powerup'; id: string; kind: PowerUpKind; x: number; y: number }
@@ -359,7 +396,7 @@ export type RunnerEvent =
   | { type: 'star-smash'; id: string; value: number; x: number; y: number }
   | { type: 'slime-bop'; id: string; value: number; x: number; y: number }
   | { type: 'vault'; id: string; x: number; y: number }
-  | { type: 'hurt'; heartsLeft: number; reason: 'gap' | 'slime' | 'lava'; x?: number; y?: number }
+  | { type: 'hurt'; heartsLeft: number; reason: 'gap' | 'slime' | 'lava' | 'water' | 'hazard'; x?: number; y?: number }
   | { type: 'respawn'; x: number; y: number }
   | { type: 'game-over' }
   | { type: 'enter-pipe'; x: number; y: number }

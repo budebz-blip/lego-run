@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { WORLD_THEMES } from '../core/curriculum';
-import { PHYSICS_CONSTANTS } from '../core/physics';
+import { getHazardPositionAt, PHYSICS_CONSTANTS } from '../core/physics';
 import { getSceneryPropDef } from '../core/sceneryCatalog';
 import type {
+  LiquidKind,
   MinifigLoadout,
   PowerUpKind,
+  RunnerHazard,
   RunnerState,
   RunnerStretch,
   SceneryInteraction,
@@ -17,8 +19,9 @@ import {
   createPipe2D,
   createSkyTexture,
   getCaveBackdropTexture,
-  getLavaHeatGlowTexture,
-  getLavaWaveTexture,
+  getLiquidBodyTexture,
+  getLiquidGlowTexture,
+  getLiquidWaveTexture,
   getPlasticMaterial,
   getPlusFiveTexture,
   getPlusTenTexture,
@@ -301,6 +304,7 @@ export class RunnerScene {
   private readonly powerUpMeshes = new Map<string, THREE.Group>();
   private readonly propMeshes = new Map<string, THREE.Group>();
   private readonly propBounceTimers = new Map<string, number>();
+  private readonly hazardMeshes = new Map<string, THREE.Group>();
   private readonly laserMeshes = new Map<number, THREE.Group>();
   private readonly slimeMeshes = new Map<string, THREE.Group>();
   private readonly particles: Particle[] = [];
@@ -317,6 +321,7 @@ export class RunnerScene {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
+  private activeLiquid: LiquidKind | null = null;
   private lavaBackTex: THREE.Texture | null = null;
   private lavaFrontTex: THREE.Texture | null = null;
   private lavaBackMesh: THREE.Mesh | null = null;
@@ -448,9 +453,11 @@ export class RunnerScene {
     this.powerUpMeshes.clear();
     this.propMeshes.clear();
     this.propBounceTimers.clear();
+    this.hazardMeshes.clear();
     for (const lm of this.laserMeshes.values()) this.fxGroup.remove(lm);
     this.laserMeshes.clear();
     this.slimeMeshes.clear();
+    this.activeLiquid = null;
     this.lavaBackTex = null;
     this.lavaFrontTex = null;
     this.lavaBackMesh = null;
@@ -463,11 +470,17 @@ export class RunnerScene {
 
     const theme = WORLD_THEMES[stretch.world];
     const isFullCave = Boolean(stretch.isFullCave);
+    const caveStyle = stretch.caveStyle ?? 'blue';
 
     if (isFullCave) {
-      // 100% subterranean cavern atmosphere: deep crystal-blue rock backdrop instead of outdoor sky
-      this.scene.background = createSkyTexture('#071324', '#132a47');
-      this.scene.fog = new THREE.Fog('#0b1a30', 36, 98);
+      // 100% subterranean cavern atmosphere: dramatic obsidian-black OR classic crystal-blue rock backdrop
+      if (caveStyle === 'obsidian') {
+        this.scene.background = createSkyTexture('#05060a', '#131620');
+        this.scene.fog = new THREE.Fog('#0b0d14', 36, 98);
+      } else {
+        this.scene.background = createSkyTexture('#071324', '#132a47');
+        this.scene.fog = new THREE.Fog('#0b1a30', 36, 98);
+      }
       this.bgBackdrop.visible = false;
       this.bgScrim.visible = false;
     } else {
@@ -517,10 +530,10 @@ export class RunnerScene {
       this.worldGroup.add(introPipe);
     }
 
-    // Grounded crystalline cavern backdrops (deep enough to extend well past portrait/landscape screen edges)
+    // Grounded crystalline or obsidian-black cavern backdrops (extend well past screen edges)
     const groundFloorY = -22;
     const caveCeilingTopY = 26;
-    const caveTex = getCaveBackdropTexture();
+    const caveTex = getCaveBackdropTexture(caveStyle);
     if (isFullCave) {
       const spanMinX = -12;
       const spanMaxX = stretch.endX + 24;
@@ -553,11 +566,7 @@ export class RunnerScene {
       }
     }
 
-    // 2D-plane grounded LEGO platforms with tight Z layering so perspective parallax stays razor-crisp:
-    // - Upper tiers sit subtly recessed behind main terrain
-    // - Solid & pipe-base platforms extend cleanly down as grounded hills/cliffs
-    // - Overhead cave ceilings extend upward
-    // - Floating pieces (spring, moving, crumble) stay compact so they read as suspended blocks
+    // 2D-plane grounded LEGO platforms with slightly rounded edges & tight Z layering:
     const upperSorted = stretch.platforms
       .filter((p) => p.tier === 'upper')
       .sort((a, b) => b.y - a.y);
@@ -571,7 +580,8 @@ export class RunnerScene {
       const isUpperTier = p.tier === 'upper';
       const isCeiling = p.tier === 'ceiling';
       const isWall = p.kind === 'wall';
-      const isGrounded = !isCeiling && (p.kind === 'solid' || p.kind === 'pipe-base');
+      const isLedge = p.id.includes('-ledge-');
+      const isGrounded = !isCeiling && !isLedge && (p.kind === 'solid' || p.kind === 'pipe-base');
       const visualHeight = isCeiling
         ? Math.max(p.h, caveCeilingTopY - p.y)
         : isGrounded
@@ -586,6 +596,9 @@ export class RunnerScene {
         zLayer = -0.04 + (ceilIdx % 6) * 0.015;
         order = 150 + ceilIdx * 4;
         ceilIdx++;
+      } else if (isLedge) {
+        zLayer = -0.04;
+        order = 135;
       } else if (isUpperTier) {
         const rank = upperRank.get(p.id) ?? 0;
         zLayer = -0.52 + (rank % 10) * 0.025;
@@ -605,10 +618,11 @@ export class RunnerScene {
         p.h,
         stretch.world,
         visualKind,
-        isUpperTier,
+        isUpperTier && !isLedge,
         order,
         visualHeight,
         anchorMode,
+        caveStyle,
       );
       if (p.kind === 'spring') {
         const pad = new THREE.Mesh(
@@ -946,64 +960,365 @@ export class RunnerScene {
     }
     this.worldGroup.add(this.endProp);
 
-    // World 5 (Caverne de Lave): Interactive bubbling molten lava sea below all blocks!
-    if (stretch.world === 5) {
-      const lavaY = PHYSICS_CONSTANTS.lavaSurfaceY;
+    // Avoidable world hazards: floor spikes + 2 unique moving/bobbing/orbiting hazards per world!
+    for (const h of stretch.hazards ?? []) {
+      const hg = this.buildHazardMesh(h, stretch.world);
+      hg.position.set(h.x, h.y, 0.44);
+      this.worldGroup.add(hg);
+      this.hazardMeshes.set(h.id, hg);
+    }
+
+    // Interactive liquid sea below the blocks (molten lava in World 5, sparkling turquoise water in beach/meadow/forest levels!)
+    const liquid = stretch.liquid ?? (stretch.world === 5 ? 'lava' : undefined);
+    if (liquid) {
+      this.activeLiquid = liquid;
+      const surfaceY = PHYSICS_CONSTANTS.lavaSurfaceY;
       const spanMinX = -18;
       const spanMaxX = stretch.endX + 26;
-      const lavaW = spanMaxX - spanMinX;
-      const lavaCenterX = (spanMinX + spanMaxX) * 0.5;
-      const lavaDepth = 18;
+      const liquidW = spanMaxX - spanMinX;
+      const centerX = (spanMinX + spanMaxX) * 0.5;
+      const waveH = 1.15;
+      const bodyDepth = 18;
+      const bodyTopY = surfaceY - 0.34;
+      const bodyTex = getLiquidBodyTexture(liquid);
 
-      // Back molten wave layer (sits in front of submerged block bases, behind player)
-      const backTex = getLavaWaveTexture('back').clone();
+      // 1) Deep solid liquid body below the wave strip (back + front translucent layer)
+      const backBody = new THREE.Mesh(
+        new THREE.PlaneGeometry(liquidW, bodyDepth),
+        new THREE.MeshBasicMaterial({ map: bodyTex, transparent: liquid === 'water', opacity: liquid === 'water' ? 0.92 : 1, depthWrite: false }),
+      );
+      backBody.position.set(centerX, bodyTopY - bodyDepth / 2, 0.11);
+      backBody.renderOrder = 208;
+      this.worldGroup.add(backBody);
+
+      const frontBody = new THREE.Mesh(
+        new THREE.PlaneGeometry(liquidW, bodyDepth),
+        new THREE.MeshBasicMaterial({
+          map: bodyTex,
+          transparent: true,
+          opacity: liquid === 'water' ? 0.72 : 0.86,
+          depthWrite: false,
+        }),
+      );
+      frontBody.position.set(centerX, bodyTopY - 0.08 - bodyDepth / 2, 0.55);
+      frontBody.renderOrder = 268;
+      this.worldGroup.add(frontBody);
+
+      // 2) Thin, crisp, gentle animated wave crest strips RIGHT at surfaceY (zero vertical stretching!)
+      const backTex = getLiquidWaveTexture(liquid, 'back').clone();
       backTex.needsUpdate = true;
-      backTex.repeat.set(Math.max(4, lavaW / 8.5), 1);
+      backTex.repeat.set(Math.max(6, liquidW / 5.2), 1);
       this.lavaBackTex = backTex;
-      const backMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(lavaW, lavaDepth),
+      const backWave = new THREE.Mesh(
+        new THREE.PlaneGeometry(liquidW, waveH),
         new THREE.MeshBasicMaterial({ map: backTex, transparent: true, depthWrite: false }),
       );
-      backMesh.position.set(lavaCenterX, lavaY + 0.35 - lavaDepth / 2, 0.12);
-      backMesh.renderOrder = 210;
-      this.worldGroup.add(backMesh);
-      this.lavaBackMesh = backMesh;
+      backWave.position.set(centerX, surfaceY - 0.14, 0.13);
+      backWave.renderOrder = 211;
+      this.worldGroup.add(backWave);
+      this.lavaBackMesh = backWave;
 
-      // Warm upward volcanic heat-glow lighting the undersides of gaps & rock columns
-      const glowH = 2.6;
+      // 3) Subtle upward glow/shimmer flush right ON the wave crest (zero misalignment!)
+      const glowH = liquid === 'lava' ? 1.15 : 0.75;
       const glowMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(lavaW, glowH),
+        new THREE.PlaneGeometry(liquidW, glowH),
         new THREE.MeshBasicMaterial({
-          map: getLavaHeatGlowTexture(),
+          map: getLiquidGlowTexture(liquid),
           transparent: true,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
-          opacity: 0.78,
+          opacity: liquid === 'lava' ? 0.65 : 0.48,
         }),
       );
-      glowMesh.position.set(lavaCenterX, lavaY + glowH * 0.42, 0.18);
-      glowMesh.renderOrder = 212;
+      glowMesh.position.set(centerX, surfaceY + glowH * 0.5 - 0.04, 0.19);
+      glowMesh.renderOrder = 213;
       this.worldGroup.add(glowMesh);
 
-      // Front translucent lava wave layer (in front of minifig Z=0.42 so player splashes & sinks INTO the lava!)
-      const frontTex = getLavaWaveTexture('front').clone();
+      // 4) Front translucent wave crest in front of player Z=0.42 so player visibly splashes INTO the liquid!
+      const frontTex = getLiquidWaveTexture(liquid, 'front').clone();
       frontTex.needsUpdate = true;
-      frontTex.repeat.set(Math.max(4, lavaW / 7.2), 1);
+      frontTex.repeat.set(Math.max(6, liquidW / 4.4), 1);
       this.lavaFrontTex = frontTex;
-      const frontMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(lavaW, lavaDepth),
+      const frontWave = new THREE.Mesh(
+        new THREE.PlaneGeometry(liquidW, waveH),
         new THREE.MeshBasicMaterial({
           map: frontTex,
           transparent: true,
-          opacity: 0.9,
+          opacity: liquid === 'water' ? 0.84 : 0.92,
           depthWrite: false,
         }),
       );
-      frontMesh.position.set(lavaCenterX, lavaY + 0.14 - lavaDepth / 2, 0.56);
-      frontMesh.renderOrder = 270;
-      this.worldGroup.add(frontMesh);
-      this.lavaFrontMesh = frontMesh;
+      frontWave.position.set(centerX, surfaceY - 0.22, 0.57);
+      frontWave.renderOrder = 271;
+      this.worldGroup.add(frontWave);
+      this.lavaFrontMesh = frontWave;
     }
+  }
+
+  private buildHazardMesh(h: RunnerHazard, world: number): THREE.Group {
+    const g = new THREE.Group();
+    if (h.kind === 'spikes') {
+      const spikeColor =
+        world === 1
+          ? '#65a30d'
+          : world === 2
+            ? '#f97316'
+            : world === 3
+              ? '#9333ea'
+              : world === 4
+                ? '#38bdf8'
+                : world === 5
+                  ? '#ef4444'
+                  : '#cbd5e1';
+      const base = new THREE.Mesh(
+        new THREE.BoxGeometry(h.w, 0.14, 0.44),
+        getPlasticMaterial('#1e293b', 0.35, 0.3),
+      );
+      base.position.y = 0.07;
+      g.add(base);
+      const coneGeo = new THREE.ConeGeometry(0.19, 0.54, 6);
+      const coneMat = getPlasticMaterial(spikeColor, 0.16, 0.55, spikeColor, 0.18);
+      for (const ox of [-0.4, 0, 0.4]) {
+        const cone = new THREE.Mesh(coneGeo, coneMat);
+        cone.position.set(ox, 0.38, 0);
+        g.add(cone);
+      }
+      return g;
+    }
+
+    if (h.kind === 'fireball' || h.kind === 'ghost-flame') {
+      const isGhost = h.kind === 'ghost-flame';
+      const coreCol = isGhost ? '#e0f2fe' : '#fef08a';
+      const midCol = isGhost ? '#38bdf8' : '#f97316';
+      const halo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: getGlowOrbTexture(),
+          color: midCol,
+          transparent: true,
+          opacity: 0.85,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      halo.scale.set(1.7, 1.7, 1);
+      const core = new THREE.Mesh(
+        new THREE.SphereGeometry(0.38, 16, 12),
+        getPlasticMaterial(coreCol, 0.1, 0.1, midCol, 0.9),
+      );
+      const tail = new THREE.Mesh(
+        new THREE.ConeGeometry(0.32, 0.62, 8),
+        getPlasticMaterial(midCol, 0.15, 0.05, midCol, 0.8),
+      );
+      tail.position.y = -0.34;
+      tail.rotation.x = Math.PI;
+      const eyeMat = getPlasticMaterial('#0f172a', 0.2, 0);
+      const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.06), eyeMat);
+      eyeL.position.set(-0.12, 0.08, 0.35);
+      const eyeR = eyeL.clone();
+      eyeR.position.x = 0.12;
+      g.add(halo, core, tail, eyeL, eyeR);
+      return g;
+    }
+
+    if (h.kind === 'firebar') {
+      const pivot = new THREE.Mesh(
+        new THREE.BoxGeometry(0.46, 0.46, 0.46),
+        getPlasticMaterial('#334155', 0.3, 0.5),
+      );
+      g.add(pivot);
+      const arm = new THREE.Group();
+      arm.name = 'hz-arm';
+      const range = h.range ?? 1.55;
+      for (const f of [0.35, 0.68, 1.0]) {
+        const orb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.24, 12, 10),
+          getPlasticMaterial('#fde047', 0.1, 0.1, '#f97316', 0.95),
+        );
+        orb.position.set(range * f, 0, 0);
+        const sp = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: getGlowOrbTexture(),
+            color: '#fb923c',
+            transparent: true,
+            opacity: 0.78,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        sp.scale.set(0.95, 0.95, 1);
+        sp.position.copy(orb.position);
+        arm.add(orb, sp);
+      }
+      g.add(arm);
+      return g;
+    }
+
+    if (h.kind === 'sawblade' || h.kind === 'thorn-saw') {
+      const isThorn = h.kind === 'thorn-saw';
+      const wheel = new THREE.Group();
+      wheel.name = 'hz-spin';
+      const disc = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.44, 0.44, 0.14, 18),
+        getPlasticMaterial(isThorn ? '#15803d' : '#cbd5e1', 0.18, isThorn ? 0.15 : 0.8),
+      );
+      disc.rotation.x = Math.PI / 2;
+      const hub = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.16, 0.16, 0.2, 12),
+        getPlasticMaterial(isThorn ? '#facc15' : '#dc2626', 0.2, 0.3),
+      );
+      hub.rotation.x = Math.PI / 2;
+      wheel.add(disc, hub);
+      const toothGeo = new THREE.ConeGeometry(0.12, 0.26, 4);
+      const toothMat = getPlasticMaterial(isThorn ? '#dc2626' : '#f8fafc', 0.15, 0.65);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const tooth = new THREE.Mesh(toothGeo, toothMat);
+        tooth.position.set(Math.cos(a) * 0.48, Math.sin(a) * 0.48, 0);
+        tooth.rotation.z = a - Math.PI / 2;
+        wheel.add(tooth);
+      }
+      g.add(wheel);
+      return g;
+    }
+
+    if (h.kind === 'spiky-bee') {
+      const body = new THREE.Mesh(
+        new THREE.SphereGeometry(0.36, 14, 12),
+        getPlasticMaterial('#facc15', 0.18, 0.05),
+      );
+      body.scale.set(1.18, 0.92, 0.92);
+      const stripe = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.34, 0.34, 0.18, 14),
+        getPlasticMaterial('#0f172a', 0.25, 0),
+      );
+      stripe.rotation.z = Math.PI / 2;
+      const stinger = new THREE.Mesh(
+        new THREE.ConeGeometry(0.1, 0.3, 6),
+        getPlasticMaterial('#1e293b', 0.2, 0.4),
+      );
+      stinger.rotation.z = Math.PI / 2;
+      stinger.position.x = 0.5;
+      const wingMat = getPlasticMaterial('#e0f2fe', 0.1, 0.1, '#ffffff', 0.35);
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.34), wingMat);
+      wingL.position.set(0, 0.38, 0.16);
+      wingL.name = 'hz-wing-l';
+      const wingR = wingL.clone();
+      wingR.position.z = -0.16;
+      wingR.name = 'hz-wing-r';
+      g.add(body, stripe, stinger, wingL, wingR);
+      return g;
+    }
+
+    if (h.kind === 'pufferfish' || h.kind === 'sea-urchin') {
+      const isUrchin = h.kind === 'sea-urchin';
+      const body = new THREE.Mesh(
+        new THREE.SphereGeometry(0.38, 14, 12),
+        getPlasticMaterial(isUrchin ? '#581c87' : '#fb923c', 0.2, 0.08),
+      );
+      const spikeGeo = new THREE.ConeGeometry(0.08, 0.26, 5);
+      const spikeMat = getPlasticMaterial(isUrchin ? '#c084fc' : '#fef08a', 0.2, 0.15);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const sp = new THREE.Mesh(spikeGeo, spikeMat);
+        sp.position.set(Math.cos(a) * 0.42, Math.sin(a) * 0.42, 0);
+        sp.rotation.z = a - Math.PI / 2;
+        g.add(sp);
+      }
+      const eyeMat = getPlasticMaterial('#ffffff', 0.15, 0);
+      const pupilMat = getPlasticMaterial('#0f172a', 0.15, 0);
+      for (const ex of [-0.14, 0.14]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), eyeMat);
+        eye.position.set(ex, 0.1, 0.34);
+        const p = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), pupilMat);
+        p.position.set(ex, 0.1, 0.41);
+        g.add(eye, p);
+      }
+      g.add(body);
+      return g;
+    }
+
+    if (h.kind === 'snap-plant') {
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.4, 14, 12),
+        getPlasticMaterial('#dc2626', 0.16, 0.05),
+      );
+      const lip = new THREE.Mesh(
+        new THREE.TorusGeometry(0.32, 0.09, 8, 14),
+        getPlasticMaterial('#f8fafc', 0.18, 0),
+      );
+      lip.position.set(0, 0.14, 0.15);
+      lip.rotation.x = Math.PI * 0.35;
+      const stem = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14, 0.16, 0.6, 10),
+        getPlasticMaterial('#16a34a', 0.22, 0),
+      );
+      stem.position.y = -0.45;
+      g.add(head, lip, stem);
+      return g;
+    }
+
+    if (h.kind === 'thunder-spark' || h.kind === 'storm-cloud') {
+      const isCloud = h.kind === 'storm-cloud';
+      const halo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: getGlowOrbTexture(),
+          color: '#fde047',
+          transparent: true,
+          opacity: 0.72,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      halo.scale.set(1.5, 1.5, 1);
+      g.add(halo);
+      if (isCloud) {
+        const cMat = getPlasticMaterial('#334155', 0.35, 0.05);
+        for (const [cx, cy, cr] of [
+          [-0.24, 0.06, 0.28],
+          [0, 0.16, 0.34],
+          [0.24, 0.06, 0.28],
+        ]) {
+          const puff = new THREE.Mesh(new THREE.SphereGeometry(cr, 12, 10), cMat);
+          puff.position.set(cx, cy, 0);
+          g.add(puff);
+        }
+        const bolt = new THREE.Mesh(
+          new THREE.ConeGeometry(0.14, 0.48, 4),
+          getPlasticMaterial('#fde047', 0.1, 0.2, '#facc15', 0.95),
+        );
+        bolt.rotation.x = Math.PI;
+        bolt.position.y = -0.3;
+        g.add(bolt);
+      } else {
+        const spark = new THREE.Mesh(
+          sharedPowerStarGeo,
+          getPlasticMaterial('#fde047', 0.1, 0.4, '#38bdf8', 0.9),
+        );
+        spark.name = 'hz-spin';
+        g.add(spark);
+      }
+      return g;
+    }
+
+    // Default: 'poison-spore' (glowing toxic forest orb)
+    const sporeHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: getGlowOrbTexture(),
+        color: '#a3e635',
+        transparent: true,
+        opacity: 0.76,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    sporeHalo.scale.set(1.6, 1.6, 1);
+    const orb = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.38, 0),
+      getPlasticMaterial('#a855f7', 0.2, 0.1, '#84cc16', 0.65),
+    );
+    orb.name = 'hz-spin';
+    g.add(sporeHalo, orb);
+    return g;
   }
 
   shake(intensity = 0.25, duration = 0.22): void {
@@ -1255,6 +1570,37 @@ export class RunnerScene {
       });
     }
     this.shake(0.38, 0.28);
+  }
+
+  /** Sparkling turquoise water splash fountain when falling into beach/meadow/forest water! */
+  waterSplashEffect(x: number, y: number): void {
+    this.spawnFlash(x, y + 0.35, '#7dd3fc', 2.6, 0.26, 0.72);
+    this.spawnRing(x, y + 0.12, 0.68, '#e0f2fe', 0.52, 3.2, 0.42, -Math.PI * 0.36);
+    this.puffBurst(x, y + 0.35, '#e0f2fe', 6, 2.3, 0.85);
+    this.sparkleBurst(x, y + 0.45, '#38bdf8', 10, 1.3, 0.54);
+    let mat = this.particleMats.get('#38bdf8');
+    if (!mat) {
+      mat = getPlasticMaterial('#38bdf8', 0.12, 0.1, '#bae6fd', 0.55);
+      this.particleMats.set('#38bdf8', mat);
+    }
+    for (let i = 0; i < 12; i++) {
+      const m = new THREE.Mesh(this.shardGeo, mat);
+      m.position.set(x + (Math.random() - 0.5) * 0.5, y + 0.15, 0.66);
+      this.fxGroup.add(m);
+      this.particles.push({
+        obj: m,
+        kind: 'shard',
+        vx: (Math.random() - 0.5) * 6.2,
+        vy: 5.2 + Math.random() * 4.8,
+        vz: (Math.random() - 0.5) * 1.4,
+        gravity: 16,
+        baseScale: 0.9 + Math.random() * 0.6,
+        spin: 6,
+        life: 0,
+        maxLife: 0.62 + Math.random() * 0.26,
+      });
+    }
+    this.shake(0.26, 0.2);
   }
 
   doubleJumpEffect(x: number, y: number): void {
@@ -1516,47 +1862,89 @@ export class RunnerScene {
       }
     }
 
-    // World 5 molten lava wave scrolling + ambient rising volcanic embers
-    if (this.currentStretch.world === 5 && this.lavaBackTex && this.lavaFrontTex) {
-      const lavaY = PHYSICS_CONSTANTS.lavaSurfaceY;
-      this.lavaBackTex.offset.x = (this.lavaBackTex.offset.x + dt * 0.085) % 1;
-      this.lavaFrontTex.offset.x = (this.lavaFrontTex.offset.x - dt * 0.135 + 1) % 1;
+    // Liquid sea wave scrolling (gentle aligned crest strips!) + rising volcanic embers or water sparkles
+    if (this.activeLiquid && this.lavaBackTex && this.lavaFrontTex) {
+      const surfaceY = PHYSICS_CONSTANTS.lavaSurfaceY;
+      const isWater = this.activeLiquid === 'water';
+      this.lavaBackTex.offset.x = (this.lavaBackTex.offset.x + dt * (isWater ? 0.11 : 0.08)) % 1;
+      this.lavaFrontTex.offset.x = (this.lavaFrontTex.offset.x - dt * (isWater ? 0.16 : 0.125) + 1) % 1;
       if (this.lavaBackMesh) {
-        this.lavaBackMesh.position.y = lavaY + 0.35 - 9 + Math.sin(this.time * 2.1) * 0.07;
+        this.lavaBackMesh.position.y = surfaceY - 0.14 + Math.sin(this.time * 2.2) * 0.035;
       }
       if (this.lavaFrontMesh) {
-        this.lavaFrontMesh.position.y = lavaY + 0.14 - 9 + Math.cos(this.time * 2.7) * 0.06;
+        this.lavaFrontMesh.position.y = surfaceY - 0.22 + Math.cos(this.time * 2.8) * 0.03;
       }
       this.lavaEmberTimer -= dt;
       if (this.lavaEmberTimer <= 0) {
-        this.lavaEmberTimer = 0.14;
+        this.lavaEmberTimer = isWater ? 0.22 : 0.15;
         const ex = this.camera.position.x + (Math.random() - 0.5) * 26;
         const mat = new THREE.SpriteMaterial({
-          map: getGlowOrbTexture(),
-          color: Math.random() < 0.5 ? '#fde047' : '#fb923c',
+          map: isWater ? getSparkleStarTexture() : getGlowOrbTexture(),
+          color: isWater
+            ? Math.random() < 0.5
+              ? '#e0f2fe'
+              : '#7dd3fc'
+            : Math.random() < 0.5
+              ? '#fde047'
+              : '#fb923c',
           transparent: true,
-          opacity: 0.9,
+          opacity: isWater ? 0.85 : 0.9,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
         const ember = new THREE.Sprite(mat);
-        const s = 0.22 + Math.random() * 0.26;
+        const s = isWater ? 0.24 + Math.random() * 0.2 : 0.2 + Math.random() * 0.24;
         ember.scale.set(s, s, 1);
-        ember.position.set(ex, lavaY + 0.15, 0.32 + Math.random() * 0.22);
+        ember.position.set(ex, surfaceY + (isWater ? 0.06 : 0.12), 0.34 + Math.random() * 0.2);
         ember.renderOrder = 265;
         this.fxGroup.add(ember);
         this.particles.push({
           obj: ember,
           kind: 'sparkle',
-          vx: (Math.random() - 0.5) * 1.1,
-          vy: 1.6 + Math.random() * 2.0,
+          vx: (Math.random() - 0.5) * (isWater ? 0.45 : 1.0),
+          vy: isWater ? 0.55 + Math.random() * 0.7 : 1.5 + Math.random() * 1.8,
           vz: 0,
-          gravity: -0.25,
+          gravity: isWater ? 0.3 : -0.25,
           baseScale: s,
-          spin: 0,
+          spin: isWater ? 3 : 0,
           life: 0,
-          maxLife: 0.9 + Math.random() * 0.8,
+          maxLife: isWater ? 0.7 + Math.random() * 0.45 : 0.85 + Math.random() * 0.7,
         });
+      }
+    }
+
+    // Avoidable hazards animation (leaping fireballs, rotating firebars, spinning sawblades, spiky bees, spikes!)
+    for (const h of this.currentStretch.hazards ?? []) {
+      const hg = this.hazardMeshes.get(h.id);
+      if (!hg) continue;
+      if (state.smashedHazardIds.has(h.id)) {
+        hg.visible = false;
+        continue;
+      }
+      hg.visible = true;
+      const pos = getHazardPositionAt(h, state.elapsed);
+      if (h.kind === 'firebar') {
+        hg.position.set(h.x, h.y, 0.44);
+        const arm = hg.getObjectByName('hz-arm');
+        if (arm) arm.rotation.z = pos.angle;
+      } else if (h.motion === 'static') {
+        const sup = this.findSupportPlatform(state, h.x, h.y);
+        const lift = this.computeSurfaceLift(h.y, 0.42, sup?.z ?? -0.12);
+        hg.position.set(h.x, h.y + lift - 0.02, 0.42);
+      } else {
+        hg.position.set(pos.x, pos.y, 0.44);
+        if (h.kind === 'fireball' || h.kind === 'ghost-flame') {
+          hg.rotation.z = pos.angle;
+        }
+        const spin = hg.getObjectByName('hz-spin');
+        if (spin) spin.rotation.z = this.time * 6.5;
+        const wL = hg.getObjectByName('hz-wing-l');
+        const wR = hg.getObjectByName('hz-wing-r');
+        if (wL && wR) {
+          const flap = Math.sin(this.time * 26 + h.x) * 0.55;
+          wL.rotation.x = flap;
+          wR.rotation.x = -flap;
+        }
       }
     }
 

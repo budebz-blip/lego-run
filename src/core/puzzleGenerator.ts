@@ -60,8 +60,22 @@ function pickTarget(
   filter?: (entry: WordEntry) => boolean,
 ): WordEntry {
   const all = getWordsForWorld(world, true).filter((w) => (filter ? filter(w) : true));
-  const filtered = all.filter((w) => !excludeWordIds.includes(w.id));
-  const pool = filtered.length > 0 ? filtered : all;
+  const excluded = new Set(excludeWordIds);
+  const notExcluded = all.filter((w) => !excluded.has(w.id));
+  const basePool = notExcluded.length > 0 ? notExcluded : all;
+
+  // Strongly prefer least-solved / never-seen words first (bag-style cycling across all 240 words!)
+  // while still reserving ~22% of draws to review words with recorded mistakes.
+  let minSolved = Infinity;
+  for (const w of basePool) {
+    const c = solvedCounts[w.id] ?? 0;
+    if (c < minSolved) minSolved = c;
+  }
+  const leastSeen = basePool.filter((w) => (solvedCounts[w.id] ?? 0) === minSolved);
+  const hasMistakesInPool = basePool.some((w) => (mastery[w.id] ?? 0) > 0);
+  const reviewMistakesNow = hasMistakesInPool && leastSeen.length < basePool.length && rng() < 0.22;
+
+  const pool = !reviewMistakesNow && leastSeen.length > 0 ? leastSeen : basePool;
   return pickWeightedWord(pool, rng, world, mastery, solvedCounts);
 }
 
@@ -126,10 +140,11 @@ export function generatePuzzle(
 
   if (type === 'read-to-picture') {
     const target = pickTarget(world, rng, mastery, excludeWordIds, solvedCounts);
-    const otherWords = shuffle(
-      getWordsForWorld(world, true).filter((w) => w.id !== target.id),
-      rng,
-    );
+    const excludeSet = new Set(excludeWordIds);
+    const allOthers = getWordsForWorld(world, true).filter((w) => w.id !== target.id);
+    const freshOthers = shuffle(allOthers.filter((w) => !excludeSet.has(w.id)), rng);
+    const seenOthers = shuffle(allOthers.filter((w) => excludeSet.has(w.id)), rng);
+    const otherWords = [...freshOthers, ...seenOthers];
     const numChoices = world <= 2 ? 3 : 4;
     const picked = [target, ...otherWords.slice(0, numChoices - 1)];
     const puzzle: ReadToPicturePuzzle = {
@@ -307,10 +322,12 @@ export function generatePuzzle(
   // word-match
   const count = world <= 2 ? 2 : 3;
   const target = pickTarget(world, rng, mastery, excludeWordIds, solvedCounts);
-  const others = shuffle(
-    getWordsForWorld(world, true).filter((w) => w.id !== target.id),
-    rng,
-  ).slice(0, count - 1);
+  const excludeSet = new Set(excludeWordIds);
+  const allMatchOthers = getWordsForWorld(world, true).filter((w) => w.id !== target.id);
+  const others = [
+    ...shuffle(allMatchOthers.filter((w) => !excludeSet.has(w.id)), rng),
+    ...shuffle(allMatchOthers.filter((w) => excludeSet.has(w.id)), rng),
+  ].slice(0, count - 1);
   const pairWords = shuffle([target, ...others], rng);
   const pairs = pairWords.map((w) => ({
     wordId: w.id,

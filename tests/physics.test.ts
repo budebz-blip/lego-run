@@ -430,4 +430,47 @@ describe('physics', () => {
     expect(state.triggeredPropIds.has('crate')).toBe(true);
     expect(state.runStuds).toBe(5);
   });
+
+  it('collides cleanly with cave ceilings when jumping underneath', () => {
+    const stretch = makeStretch({
+      platforms: [
+        { id: 'floor', x: 0, y: 0, w: 30, h: 1, kind: 'solid', colorIndex: 0, tier: 'main' },
+        { id: 'ceil', x: 0, y: 3.4, w: 30, h: 1.4, kind: 'solid', colorIndex: 3, tier: 'ceiling' },
+      ],
+    });
+    const state = createRunnerState(stretch, 3);
+    let sawBonk = false;
+    stepRunner(state, stretch, 1 / 60, { jumpHeld: true, jumpJustPressed: true });
+    for (let i = 0; i < 30; i++) {
+      const evs = stepRunner(state, stretch, 1 / 60, { jumpHeld: true, jumpJustPressed: false });
+      if (evs.some((e) => e.type === 'ceiling-bonk')) sawBonk = true;
+      expect(state.y + state.h).toBeLessThanOrEqual(3.41);
+    }
+    expect(sawBonk).toBe(true);
+  });
+
+  it('hurts player on spikes/hazards and triggers water splash on water liquid levels', () => {
+    const stretch = makeStretch({
+      world: 2,
+      liquid: 'water',
+      platforms: [{ id: 'p0', x: 0, y: 0, w: 12, h: 1, kind: 'solid', colorIndex: 0 }],
+      hazards: [
+        { id: 'spk', kind: 'spikes', x: 4, y: 1, w: 1.35, h: 0.58, motion: 'static' },
+      ],
+    });
+    const state = createRunnerState(stretch, 3);
+    state.x = 3.8;
+    state.y = 1;
+    const evsSpike = stepRunner(state, stretch, 1 / 30, { jumpHeld: false, jumpJustPressed: false });
+    expect(evsSpike.some((e) => e.type === 'hurt' && e.reason === 'hazard')).toBe(true);
+    expect(state.hearts).toBe(2);
+
+    // Fall into beach water
+    state.x = 15;
+    state.y = PHYSICS_CONSTANTS.lavaSurfaceY - 0.5;
+    state.vy = -4;
+    const evsWater = stepRunner(state, stretch, 1 / 60, { jumpHeld: false, jumpJustPressed: false });
+    expect(evsWater.some((e) => e.type === 'hurt' && e.reason === 'water')).toBe(true);
+    expect(state.hearts).toBe(1);
+  });
 });

@@ -44,6 +44,7 @@ let runnerState: RunnerState | null = null;
 let runnerHud: RunnerHudHandles | null = null;
 let levelEarnedStuds = 0;
 let levelUsedWordIds: string[] = [];
+const sessionRecentWordIds: string[] = [];
 let heartsRemaining: number = PHYSICS_CONSTANTS.maxHearts;
 let transitioning = false;
 let pipeDiveTimer = 0;
@@ -150,8 +151,7 @@ function getDefaultLevelForWorld(world: WorldId): string {
     (l) => save.unlockedLevelIds.includes(l.id) && !save.completedLevelIds.includes(l.id),
   );
   if (nextUnfinished) return nextUnfinished.id;
-  const lastUnlocked = [...levels].reverse().find((l) => save.unlockedLevelIds.includes(l.id));
-  return lastUnlocked?.id ?? levels[0].id;
+  return levels[0].id;
 }
 
 function getFrontierWorld(): WorldId {
@@ -314,15 +314,18 @@ function enterPuzzleRoom(puzzleIndex: 0 | 1 | 2, afterFinalFlag = false): void {
       scenes.setMode('puzzle');
 
       const puzzleType = levelPuzzleTypes[puzzleIndex];
+      const excludeWords = [...new Set([...levelUsedWordIds, ...sessionRecentWordIds])];
       const puzzle = generatePuzzle(
         puzzleType,
         activeLevel.world,
         Math.random,
         save.wordMistakes,
-        levelUsedWordIds,
+        excludeWords,
         save.wordSolvedCount,
       );
       levelUsedWordIds.push(puzzle.target.id);
+      sessionRecentWordIds.push(puzzle.target.id);
+      if (sessionRecentWordIds.length > 36) sessionRecentWordIds.shift();
 
       renderPuzzleOverlay(uiRoot, puzzle, puzzleIndex, save.studs, {
         onCorrectSnap: () => scenes.puzzleRoomScene.react('cheer', 0.6),
@@ -544,10 +547,15 @@ function loop(ts: number): void {
           scenes.runnerScene.puffBurst(ev.x, ev.y, '#e2e8f0', 5, 1.6, 0.52);
           scenes.runnerScene.sparkleBurst(ev.x, ev.y, '#bae6fd', 4, 0.7, 0.38);
           scenes.runnerScene.shake(0.12, 0.12);
+        } else if (ev.type === 'ceiling-bonk') {
+          scenes.runnerScene.puffBurst(ev.x, ev.y - 0.1, '#cbd5e1', 4, 1.4, 0.46);
+          scenes.runnerScene.shake(0.1, 0.1);
         } else if (ev.type === 'hurt') {
           heartsRemaining = ev.heartsLeft;
           if (ev.reason === 'lava') {
             scenes.runnerScene.lavaSplashEffect(ev.x ?? runnerState.x, ev.y ?? -1.35);
+          } else if (ev.reason === 'water') {
+            scenes.runnerScene.waterSplashEffect(ev.x ?? runnerState.x, ev.y ?? -1.35);
           } else {
             scenes.runnerScene.puffBurst(runnerState.x, runnerState.y + 0.6, '#fecaca', 5, 2.0, 0.7);
             scenes.runnerScene.burst(runnerState.x, runnerState.y + 0.8, '#ef4444', 10);

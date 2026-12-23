@@ -2,9 +2,13 @@ import { WORLD_THEMES } from './curriculum';
 import { pickLevelPuzzleTypes } from './puzzleGenerator';
 import { WORLD_SCENERY_PROPS } from './sceneryCatalog';
 import type {
+  CaveStyle,
   CaveZone,
+  HazardKind,
   LevelSpec,
+  LiquidKind,
   PowerUpKind,
+  RunnerHazard,
   RunnerPowerUp,
   RunnerSceneryProp,
   RunnerSlime,
@@ -265,7 +269,26 @@ type SetPieceType =
   | 'cave-vault-pillars';
 
 /** Dedicated 100% underground cavern levels with branching upper/lower passages & wall-jump chimneys. */
-const FULL_CAVE_LEVEL_IDS = new Set<string>(['w1-l3', 'w3-l2', 'w5-l1', 'w5-l3', 'w6-l2']);
+const FULL_CAVE_LEVEL_IDS = new Set<string>(['w1-l3', 'w3-l2', 'w5-l2', 'w5-l3', 'w6-l2']);
+
+/** Caves that use dramatic pitch-charcoal/obsidian rock styling instead of crystal-blue! */
+const OBSIDIAN_CAVE_LEVEL_IDS = new Set<string>(['w2-l2', 'w4-l2', 'w5-l2', 'w5-l3', 'w6-l2']);
+
+/** Levels featuring sparkling turquoise water below the blocks! */
+const WATER_LEVEL_IDS = new Set<string>(['w1-l2', 'w2-l1', 'w2-l2', 'w2-l3', 'w3-l1', 'w3-l3']);
+
+/** Each world features floor spikes plus 2 unique themed moving/bobbing/orbiting hazards (3 unique hazards per world). */
+const WORLD_HAZARD_SETS: Record<
+  WorldId,
+  { bobber: HazardKind; mover: HazardKind; moverMotion: 'patrol-x' | 'orbit' }
+> = {
+  1: { bobber: 'snap-plant', mover: 'spiky-bee', moverMotion: 'patrol-x' },
+  2: { bobber: 'pufferfish', mover: 'sea-urchin', moverMotion: 'patrol-x' },
+  3: { bobber: 'poison-spore', mover: 'thorn-saw', moverMotion: 'orbit' },
+  4: { bobber: 'thunder-spark', mover: 'storm-cloud', moverMotion: 'patrol-x' },
+  5: { bobber: 'fireball', mover: 'firebar', moverMotion: 'orbit' },
+  6: { bobber: 'ghost-flame', mover: 'sawblade', moverMotion: 'orbit' },
+};
 
 const FULL_CAVE_PLAYLISTS: [SetPieceType[], SetPieceType[], SetPieceType[]] = [
   ['cave-split-passage', 'cave-vault-pillars', 'cave-chimney'],
@@ -963,13 +986,16 @@ function buildStretch(
   addCoinRow(studs, 'start', cursorX + 6.8, cursorY + 1.95, 3);
   cursorX += startLen;
 
-  // Pick this stretch's curated 3-set-piece playlist
+  // Pick this stretch's curated 3-set-piece playlist (World 1 Level 1 stays 100% pure sunny grass!)
   const basePlaylist = isFullCave
     ? FULL_CAVE_PLAYLISTS[stretchIndex]
     : WORLD_PLAYLISTS[world][stretchIndex];
   const rotated: SetPieceType[] = isFullCave
     ? basePlaylist
     : basePlaylist.map((_, i) => {
+        if (world === 1 && levelNumber === 1 && basePlaylist[i] === 'cave-chimney') {
+          return 'bounce-garden';
+        }
         // Keep cave chimneys on their signature middle slot; rotate surrounding pieces per level
         if (basePlaylist[i] === 'cave-chimney') return 'cave-chimney';
         const nextIdx = (i + (levelNumber - 1)) % basePlaylist.length;
@@ -1179,6 +1205,181 @@ function buildStretch(
   }
   }
 
+  // Add charming little stepped side ledges on some wide solid platforms!
+  const ledgeHosts = platforms.filter(
+    (p) =>
+      p.kind === 'solid' &&
+      p.tier === 'main' &&
+      p.w >= 5.6 &&
+      p.x > 6 &&
+      p.x + p.w < endPlatX - 2,
+  );
+  let ledgeCount = 0;
+  for (let i = 0; i < ledgeHosts.length && ledgeCount < 3; i++) {
+    if ((i + stretchIndex) % 2 !== 0) continue;
+    const host = ledgeHosts[i];
+    const ledgeW = 1.95;
+    const ledgeH = 0.62;
+    const sideRight = (i + levelNumber) % 2 === 0;
+    const lx = sideRight ? host.x + host.w - ledgeW + 0.55 : host.x - 0.55;
+    const ly = host.y + host.h + 1.85;
+    const hitsWallOrCeil = platforms.some(
+      (o) =>
+        (o.kind === 'wall' || o.tier === 'ceiling' || o.tier === 'upper') &&
+        lx < o.x + o.w + 0.6 &&
+        lx + ledgeW > o.x - 0.6 &&
+        ly < o.y + o.h + 1.1 &&
+        ly + ledgeH > o.y - 0.8,
+    );
+    if (hitsWallOrCeil) continue;
+    platforms.push({
+      id: `w${world}l${levelNumber}s${stretchIndex}-ledge-${ledgeCount++}`,
+      x: lx,
+      y: ly,
+      w: ledgeW,
+      h: ledgeH,
+      kind: 'solid',
+      colorIndex: (host.colorIndex + 1) % 4,
+      tier: 'upper',
+    });
+  }
+
+  // Spawn extra flying winged mobs wherever there is generous open airspace!
+  const mainSorted = platforms
+    .filter((p) => (p.tier ?? 'main') === 'main')
+    .sort((a, b) => a.x - b.x);
+  let extraFlyers = 0;
+  for (let i = 0; i < mainSorted.length && extraFlyers < 3; i++) {
+    const p = mainSorted[i];
+    if (p.x < 9 || p.x + p.w > endPlatX - 2) continue;
+    const fx = p.x + p.w * 0.5;
+    const fy = p.y + p.h + (isFullCave ? 2.5 : 3.25);
+    const hasHeadroom = !platforms.some(
+      (o) =>
+        (o.kind === 'wall' || o.tier === 'ceiling' || o.tier === 'upper') &&
+        fx > o.x - 1.6 &&
+        fx < o.x + o.w + 1.6 &&
+        fy > o.y - 1.4 &&
+        fy < o.y + o.h + 1.6,
+    );
+    if (!hasHeadroom) continue;
+    if (slimes.some((s) => Math.hypot(s.x - fx, s.y - fy) < 4.5)) continue;
+    if (powerUps.some((pu) => Math.hypot(pu.x - fx, pu.y - fy) < 2.2)) continue;
+    slimes.push({
+      id: `w${world}l${levelNumber}s${stretchIndex}-airfly-${extraFlyers++}`,
+      x: fx,
+      y: fy,
+      minX: Math.max(p.x - 0.6, fx - 2.6),
+      maxX: Math.min(p.x + p.w + 0.6, fx + 2.6),
+      speed: 1.35 + world * 0.12,
+      dir: extraFlyers % 2 === 0 ? 1 : -1,
+      kind: 'flying',
+      bobRange: 0.6,
+      bobSpeed: 2.5,
+      bobPhase: rng() * Math.PI * 2,
+    });
+  }
+
+  // Liquid & cave style determination
+  const liquid: LiquidKind | undefined =
+    world === 5 ? 'lava' : WATER_LEVEL_IDS.has(levelId) ? 'water' : undefined;
+  const caveStyle: CaveStyle = OBSIDIAN_CAVE_LEVEL_IDS.has(levelId) ? 'obsidian' : 'blue';
+
+  // Spikes + 2 world-unique avoidable hazards per stretch (3 distinct avoidable hazards per world!)
+  const hazards: RunnerHazard[] = [];
+  const hSet = WORLD_HAZARD_SETS[world];
+
+  // 1) Floor spikes placed safely on wide solid platforms (far from edges, spawn, finish, and coins)
+  let spikeCount = 0;
+  for (const p of mainSorted) {
+    if (spikeCount >= 2) break;
+    if (p.kind !== 'solid' || p.w < 6.8 || p.x < 9 || p.x + p.w > endPlatX - 2) continue;
+    const sx = p.x + p.w * (spikeCount === 0 ? 0.56 : 0.44);
+    const sy = p.y + p.h;
+    if (sx < p.x + 2.1 || sx > p.x + p.w - 2.1) continue;
+    const blocked =
+      walls.some((w) => sx > w.x - 1.8 && sx < w.x + w.w + 1.8) ||
+      powerUps.some((pu) => Math.hypot(pu.x - sx, pu.y - sy) < 2.2) ||
+      cleanStuds.some((st) => Math.abs(st.x - sx) < 1.0 && Math.abs(st.y - (sy + 0.6)) < 1.2);
+    if (blocked) continue;
+    hazards.push({
+      id: `w${world}l${levelNumber}s${stretchIndex}-spk-${spikeCount++}`,
+      kind: 'spikes',
+      x: sx,
+      y: sy,
+      w: 1.35,
+      h: 0.58,
+      motion: 'static',
+    });
+  }
+
+  // 2) Vertical bobbing hazard (leaping fireballs out of lava, leaping pufferfish out of water, snap-plants, spores, sparks, ghost flames!)
+  let bobCount = 0;
+  for (let i = 1; i < mainSorted.length && bobCount < 2; i++) {
+    const prev = mainSorted[i - 1];
+    const curr = mainSorted[i];
+    const gap = curr.x - (prev.x + prev.w);
+    if (gap < 1.7 || gap > 4.6) continue;
+    if (prev.x + prev.w < 8 || curr.x > endPlatX - 1) continue;
+    const gx = prev.x + prev.w + gap * 0.5;
+    const leapFromLiquid = liquid === 'lava' || liquid === 'water';
+    const baseY = leapFromLiquid ? 0.85 : Math.min(prev.y, curr.y) + 2.2;
+    const range = leapFromLiquid ? 2.4 : 1.55;
+    if (
+      platforms.some(
+        (c) => c.tier === 'ceiling' && gx > c.x - 0.8 && gx < c.x + c.w + 0.8 && baseY + range + 0.8 > c.y,
+      )
+    ) {
+      continue;
+    }
+    hazards.push({
+      id: `w${world}l${levelNumber}s${stretchIndex}-bob-${bobCount++}`,
+      kind: hSet.bobber,
+      x: gx,
+      y: baseY,
+      w: 0.86,
+      h: 0.86,
+      motion: 'bob-y',
+      range,
+      speed: 2.0 + bobCount * 0.3,
+      phase: bobCount * 2.1 + stretchIndex * 0.9,
+    });
+  }
+
+  // 3) Horizontal patroller or orbiting hazard (firebars, sawblades, thorn saws, spiky bees, sea urchins, storm clouds!)
+  let moverCount = 0;
+  for (let i = 0; i < mainSorted.length && moverCount < 2; i++) {
+    const p = mainSorted[i];
+    if (p.kind !== 'solid' || p.w < 5.0 || p.x < 12 || p.x + p.w > endPlatX - 2) continue;
+    const mx = p.x + p.w * 0.5;
+    const my = p.y + p.h + (hSet.moverMotion === 'orbit' ? 2.15 : 2.35);
+    if (hazards.some((h) => Math.hypot(h.x - mx, h.y - my) < 5.2)) continue;
+    if (
+      platforms.some(
+        (o) =>
+          (o.kind === 'wall' || o.tier === 'ceiling') &&
+          mx > o.x - 2.2 &&
+          mx < o.x + o.w + 2.2 &&
+          my + 1.8 > o.y &&
+          my - 1.8 < o.y + o.h,
+      )
+    ) {
+      continue;
+    }
+    hazards.push({
+      id: `w${world}l${levelNumber}s${stretchIndex}-mov-${moverCount++}`,
+      kind: hSet.mover,
+      x: mx,
+      y: my,
+      w: 0.92,
+      h: 0.92,
+      motion: hSet.moverMotion,
+      range: hSet.moverMotion === 'orbit' ? 1.55 : 1.9,
+      speed: hSet.moverMotion === 'orbit' ? 1.75 : 1.9,
+      phase: moverCount * 1.7 + stretchIndex,
+    });
+  }
+
   return {
     index: stretchIndex,
     world,
@@ -1189,8 +1390,11 @@ function buildStretch(
     slimes,
     powerUps,
     sceneryProps,
+    hazards,
     caveZones: caveZones.length > 0 ? caveZones : undefined,
     isFullCave: isFullCave || undefined,
+    caveStyle,
+    liquid,
     endType: stretchIndex === 2 ? 'flag' : 'pipe',
     endX: endPlatX + 5.8,
     endY: endPlatY + 1,

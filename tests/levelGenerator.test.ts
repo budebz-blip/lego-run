@@ -144,4 +144,41 @@ describe('levelGenerator', () => {
       }
     }
   });
+
+  it('starts World 1 on pure grass, mixes obsidian & blue caves, includes water levels, and spawns 3 unique hazards per world', () => {
+    const w1l1 = getLevel('w1-l1');
+    for (const s of w1l1.stretches) {
+      expect(s.isFullCave).toBeFalsy();
+      expect(s.caveZones?.length ?? 0).toBe(0);
+    }
+
+    const caveStyles = new Set<string>();
+    let waterStretches = 0;
+    let lavaStretches = 0;
+    const hazardsPerWorld = new Map<number, Set<string>>();
+
+    for (const lvl of ALL_LEVELS) {
+      if (!hazardsPerWorld.has(lvl.world)) hazardsPerWorld.set(lvl.world, new Set());
+      for (const s of lvl.stretches) {
+        if (s.isFullCave && s.caveStyle) caveStyles.add(s.caveStyle);
+        if (s.liquid === 'water') waterStretches++;
+        if (s.liquid === 'lava') lavaStretches++;
+        for (const h of s.hazards ?? []) {
+          hazardsPerWorld.get(lvl.world)!.add(h.kind);
+        }
+      }
+    }
+
+    expect(caveStyles.has('blue')).toBe(true);
+    expect(caveStyles.has('obsidian')).toBe(true);
+    expect(waterStretches).toBeGreaterThanOrEqual(9);
+    expect(lavaStretches).toBeGreaterThanOrEqual(9);
+
+    for (let w = 1; w <= 6; w++) {
+      expect(
+        hazardsPerWorld.get(w)?.size,
+        `World ${w} should spawn 3 unique avoidable hazard types`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+  });
 });

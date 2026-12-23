@@ -118,4 +118,16 @@ describe('puzzleGenerator', () => {
     }
     expect(luneHits).toBeGreaterThan(10);
   });
+
+  it('cycles through all 40 words in World 1 before repeating solved words', () => {
+    const rng = mulberry32(999);
+    const solvedCounts: Record<string, number> = {};
+    const seen = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const p = generatePuzzle('read-to-picture', 1, rng, {}, [], solvedCounts);
+      seen.add(p.target.id);
+      solvedCounts[p.target.id] = (solvedCounts[p.target.id] ?? 0) + 1;
+    }
+    expect(seen.size).toBe(40);
+  });
 });
