@@ -1313,7 +1313,7 @@ function buildStretch(
     });
   }
 
-  // 2) Vertical bobbing hazard (leaping fireballs out of lava, leaping pufferfish out of water, snap-plants, spores, sparks, ghost flames!)
+  // 2) Vertical bobbing hazard (leaping fireballs out of lava, leaping fish/pufferfish out of water, hawks, spores, sparks, ghost flames!)
   let bobCount = 0;
   for (let i = 1; i < mainSorted.length && bobCount < 2; i++) {
     const prev = mainSorted[i - 1];
@@ -1332,9 +1332,11 @@ function buildStretch(
     ) {
       continue;
     }
+    const bobberKind: HazardKind =
+      liquid === 'water' && hSet.bobber === 'hawk' ? 'jumping-fish' : hSet.bobber;
     hazards.push({
       id: `w${world}l${levelNumber}s${stretchIndex}-bob-${bobCount++}`,
-      kind: hSet.bobber,
+      kind: bobberKind,
       x: gx,
       y: baseY,
       w: 0.86,

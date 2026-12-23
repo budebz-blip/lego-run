@@ -1320,6 +1320,64 @@ export class RunnerScene {
       return g;
     }
 
+    if (h.kind === 'jumping-fish') {
+      const bodyMat = getPlasticMaterial('#f97316', 0.16, 0.08);
+      const bellyMat = getPlasticMaterial('#fef08a', 0.18, 0.04);
+      const finMat = getPlasticMaterial('#ef4444', 0.18, 0.05);
+      const eyeWhiteMat = getPlasticMaterial('#ffffff', 0.12, 0);
+      const pupilMat = getPlasticMaterial('#0f172a', 0.12, 0);
+
+      // Oriented nose-up (+Y) so rotation.z = pos.angle leaps upward and dives downward cleanly
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 12), bodyMat);
+      body.scale.set(0.84, 1.38, 0.68);
+
+      const belly = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), bellyMat);
+      belly.position.set(-0.1, -0.04, 0);
+      belly.scale.set(0.68, 1.16, 0.62);
+
+      // Snout / lips at top (+Y)
+      const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.036, 6, 12), finMat);
+      mouth.position.set(0, 0.42, 0);
+      mouth.rotation.x = Math.PI / 2;
+
+      // Dorsal fin on back (+X)
+      const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 4), finMat);
+      dorsal.position.set(0.28, -0.02, 0);
+      dorsal.rotation.z = -Math.PI / 2 + 0.18;
+
+      // Animated forked tail fin at bottom (-Y)
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(0, -0.38, 0);
+      tailPivot.name = 'hz-fish-tail';
+      const tailL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.07), finMat);
+      tailL.position.set(-0.11, -0.14, 0);
+      tailL.rotation.z = 0.35;
+      const tailR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.07), finMat);
+      tailR.position.set(0.11, -0.14, 0);
+      tailR.rotation.z = -0.35;
+      tailPivot.add(tailL, tailR);
+
+      // Bright side fins
+      for (const side of [-1, 1]) {
+        const sideFin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.2, 0.18), bellyMat);
+        sideFin.position.set(0.06, -0.04, side * 0.22);
+        sideFin.rotation.x = side * 0.45;
+        g.add(sideFin);
+      }
+
+      // Expressive eyes on both sides
+      for (const ez of [-0.15, 0.15]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), eyeWhiteMat);
+        eye.position.set(-0.08, 0.2, ez);
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.038, 6, 6), pupilMat);
+        pupil.position.set(-0.1, 0.22, ez + (ez > 0 ? 0.04 : -0.04));
+        g.add(eye, pupil);
+      }
+
+      g.add(body, belly, mouth, dorsal, tailPivot);
+      return g;
+    }
+
     if (h.kind === 'thunder-spark' || h.kind === 'storm-cloud') {
       const isCloud = h.kind === 'storm-cloud';
       const halo = new THREE.Sprite(
@@ -1996,8 +2054,12 @@ export class RunnerScene {
         hg.position.set(h.x, h.y + lift - 0.02, 0.42);
       } else {
         hg.position.set(pos.x, pos.y, 0.44);
-        if (h.kind === 'fireball' || h.kind === 'ghost-flame') {
+        if (h.kind === 'fireball' || h.kind === 'ghost-flame' || h.kind === 'jumping-fish') {
           hg.rotation.z = pos.angle;
+        }
+        const fishTail = hg.getObjectByName('hz-fish-tail');
+        if (fishTail) {
+          fishTail.rotation.z = Math.sin(this.time * 18 + h.x) * 0.28;
         }
         const spin = hg.getObjectByName('hz-spin');
         if (spin) spin.rotation.z = this.time * 6.5;
