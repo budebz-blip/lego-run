@@ -329,7 +329,7 @@ function enterPuzzleRoom(puzzleIndex: 0 | 1 | 2, afterFinalFlag = false): void {
 
       renderPuzzleOverlay(uiRoot, puzzle, puzzleIndex, save.studs, {
         onCorrectSnap: () => scenes.puzzleRoomScene.react('cheer', 0.6),
-        onMistake: () => scenes.puzzleRoomScene.cry(5.0),
+        onMistake: () => scenes.puzzleRoomScene.cry(3.0),
         onSolved: (rewardStuds, hadMistake, wordId) => {
           levelEarnedStuds += rewardStuds;
           let next = { ...save, studs: save.studs + rewardStuds };

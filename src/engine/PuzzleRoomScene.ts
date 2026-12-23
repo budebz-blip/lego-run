@@ -143,7 +143,7 @@ export class PuzzleRoomScene {
     this.reactionTimer = duration;
   }
 
-  cry(duration = 5.0): void {
+  cry(duration = 3.0): void {
     this.cryTimer = duration;
     this.reactionTimer = 0;
     this.tearTimer = 0.08;

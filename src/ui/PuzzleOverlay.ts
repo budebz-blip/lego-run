@@ -81,7 +81,7 @@ export function renderPuzzleOverlay(
     <div class="puzzle-layout" id="puzzle-layout">
       <div class="puzzle-board" id="puzzle-board"></div>
     </div>
-    <div class="puzzle-lock-badge" id="puzzle-lock-badge" hidden>5</div>
+    <div class="puzzle-lock-badge" id="puzzle-lock-badge" hidden>3</div>
   `;
 
   const layout = container.querySelector<HTMLElement>('#puzzle-layout')!;
@@ -139,7 +139,7 @@ export function renderPuzzleOverlay(
       hideTimer = null;
     }, 380);
 
-    let remaining = 5;
+    let remaining = 3;
     badgeEl.textContent = String(remaining);
     badgeEl.hidden = false;
     badgeEl.classList.remove('pop-tick');
@@ -168,7 +168,7 @@ export function renderPuzzleOverlay(
       board.style.pointerEvents = '';
       badgeEl.hidden = true;
       badgeEl.classList.remove('pop-tick');
-    }, 5000);
+    }, 3000);
   };
 
   container.querySelector('#btn-pz-map')?.addEventListener('click', () => {
