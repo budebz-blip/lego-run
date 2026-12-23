@@ -1237,23 +1237,86 @@ export class RunnerScene {
       return g;
     }
 
-    if (h.kind === 'snap-plant') {
-      const head = new THREE.Mesh(
-        new THREE.SphereGeometry(0.4, 14, 12),
-        getPlasticMaterial('#dc2626', 0.16, 0.05),
-      );
-      const lip = new THREE.Mesh(
-        new THREE.TorusGeometry(0.32, 0.09, 8, 14),
-        getPlasticMaterial('#f8fafc', 0.18, 0),
-      );
-      lip.position.set(0, 0.14, 0.15);
-      lip.rotation.x = Math.PI * 0.35;
-      const stem = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14, 0.16, 0.6, 10),
-        getPlasticMaterial('#16a34a', 0.22, 0),
-      );
-      stem.position.y = -0.45;
-      g.add(head, lip, stem);
+    if (h.kind === 'hawk') {
+      const brownMat = getPlasticMaterial('#78350f', 0.24, 0.05);
+      const darkBrownMat = getPlasticMaterial('#451a03', 0.26, 0.05);
+      const creamMat = getPlasticMaterial('#fde68a', 0.22, 0.02);
+      const beakMat = getPlasticMaterial('#f59e0b', 0.16, 0.15);
+      const eyeWhiteMat = getPlasticMaterial('#f8fafc', 0.12, 0);
+      const pupilMat = getPlasticMaterial('#0f172a', 0.12, 0);
+
+      // Streamlined feathered torso facing left (-X, toward approaching player)
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), brownMat);
+      body.scale.set(1.38, 0.86, 0.82);
+
+      // Warm cream chest / belly
+      const belly = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), creamMat);
+      belly.position.set(-0.04, -0.07, 0);
+      belly.scale.set(1.22, 0.72, 0.76);
+
+      // Rounded head + slight brow ridge
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), brownMat);
+      head.position.set(-0.34, 0.14, 0);
+
+      const crest = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 5), darkBrownMat);
+      crest.position.set(-0.26, 0.34, 0);
+      crest.rotation.z = -0.65;
+
+      // Hooked golden beak pointing left
+      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.26, 6), beakMat);
+      beak.position.set(-0.56, 0.11, 0);
+      beak.rotation.z = Math.PI / 2 + 0.16;
+
+      // Fierce little eyes on both sides
+      for (const ez of [-0.14, 0.14]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), eyeWhiteMat);
+        eye.position.set(-0.43, 0.18, ez);
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), pupilMat);
+        pupil.position.set(-0.47, 0.18, ez + (ez > 0 ? 0.02 : -0.02));
+        const brow = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.032, 0.04), darkBrownMat);
+        brow.position.set(-0.43, 0.23, ez * 1.12);
+        brow.rotation.z = 0.28;
+        g.add(eye, pupil, brow);
+      }
+
+      // Fanned tail feathers in back (+X)
+      const tailGroup = new THREE.Group();
+      tailGroup.position.set(0.34, 0.02, 0);
+      for (const [ty, tz, ry] of [
+        [0.03, -0.1, -0.22],
+        [0.01, 0, 0],
+        [0.03, 0.1, 0.22],
+      ]) {
+        const feather = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.06, 0.12), darkBrownMat);
+        feather.position.set(0.14, ty, tz);
+        feather.rotation.y = ry;
+        feather.rotation.z = 0.14;
+        tailGroup.add(feather);
+      }
+
+      // Articulated flapping wings pivoted at the shoulders
+      const makeWing = (side: 1 | -1): THREE.Group => {
+        const pivot = new THREE.Group();
+        pivot.position.set(-0.02, 0.14, side * 0.16);
+        const inner = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.07, 0.42), brownMat);
+        inner.position.set(0.02, 0.02, side * 0.22);
+        inner.rotation.y = side * -0.12;
+        const tip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.055, 0.34), darkBrownMat);
+        tip.position.set(0.1, 0.04, side * 0.5);
+        tip.rotation.y = side * -0.28;
+        pivot.add(inner, tip);
+        pivot.name = side > 0 ? 'hz-hawk-wing-l' : 'hz-hawk-wing-r';
+        return pivot;
+      };
+
+      // Tucked golden talons underneath
+      for (const tz of [-0.09, 0.09]) {
+        const talon = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.07, 0.06), beakMat);
+        talon.position.set(0.06, -0.24, tz);
+        g.add(talon);
+      }
+
+      g.add(body, belly, head, crest, beak, tailGroup, makeWing(1), makeWing(-1));
       return g;
     }
 
@@ -1944,6 +2007,15 @@ export class RunnerScene {
           const flap = Math.sin(this.time * 26 + h.x) * 0.55;
           wL.rotation.x = flap;
           wR.rotation.x = -flap;
+        }
+        const hWL = hg.getObjectByName('hz-hawk-wing-l');
+        const hWR = hg.getObjectByName('hz-hawk-wing-r');
+        if (hWL && hWR) {
+          const hawkFlap = Math.sin(this.time * 14 + h.x) * 0.62;
+          hWL.rotation.x = hawkFlap;
+          hWR.rotation.x = -hawkFlap;
+          const vyDir = Math.cos(state.elapsed * (h.speed ?? 2.2) + (h.phase ?? 0));
+          hg.rotation.z = -vyDir * 0.16;
         }
       }
     }

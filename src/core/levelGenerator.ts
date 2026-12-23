@@ -282,7 +282,7 @@ const WORLD_HAZARD_SETS: Record<
   WorldId,
   { bobber: HazardKind; mover: HazardKind; moverMotion: 'patrol-x' | 'orbit' }
 > = {
-  1: { bobber: 'snap-plant', mover: 'spiky-bee', moverMotion: 'patrol-x' },
+  1: { bobber: 'hawk', mover: 'spiky-bee', moverMotion: 'patrol-x' },
   2: { bobber: 'pufferfish', mover: 'sea-urchin', moverMotion: 'patrol-x' },
   3: { bobber: 'poison-spore', mover: 'thorn-saw', moverMotion: 'orbit' },
   4: { bobber: 'thunder-spark', mover: 'storm-cloud', moverMotion: 'patrol-x' },

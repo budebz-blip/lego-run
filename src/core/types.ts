@@ -224,7 +224,7 @@ export type CaveStyle = 'blue' | 'obsidian';
 
 export type HazardKind =
   | 'spikes'
-  | 'snap-plant'
+  | 'hawk'
   | 'spiky-bee'
   | 'pufferfish'
   | 'sea-urchin'
