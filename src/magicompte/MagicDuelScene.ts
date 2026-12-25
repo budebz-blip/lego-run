@@ -1182,31 +1182,17 @@ export class MagicDuelScene {
     const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const hit = new THREE.Vector3();
 
-    // Always spawn outside the actual camera viewport (works on both narrow phones & wide desktops!)
-    const fromSide = Math.random() < 0.35;
+    // Always spawn just outside the top edge of the camera viewport so mobs walk into view right away!
+    const ndcX = (Math.random() - 0.5) * 1.55;
+    this.raycaster.setFromCamera(new THREE.Vector2(ndcX, 1.05), this.camera);
     let x: number;
     let z: number;
-    if (fromSide) {
-      const side = Math.random() < 0.5 ? -1 : 1;
-      const ndcY = 0.2 + Math.random() * 0.72; // ahead of the player wizard
-      this.raycaster.setFromCamera(new THREE.Vector2(side * 1.18, ndcY), this.camera);
-      if (this.raycaster.ray.intersectPlane(groundPlane, hit)) {
-        x = hit.x + side * (2.0 + Math.random() * 2.5);
-        z = THREE.MathUtils.clamp(hit.z, -24, this.playerBaseZ - 3.5);
-      } else {
-        x = side * (16 + Math.random() * 3);
-        z = -10 - Math.random() * 8;
-      }
+    if (this.raycaster.ray.intersectPlane(groundPlane, hit)) {
+      x = THREE.MathUtils.clamp(hit.x, -16, 16);
+      z = hit.z - 0.8 - Math.random() * 0.9;
     } else {
-      const ndcX = (Math.random() - 0.5) * 1.65;
-      this.raycaster.setFromCamera(new THREE.Vector2(ndcX, 1.18), this.camera);
-      if (this.raycaster.ray.intersectPlane(groundPlane, hit)) {
-        x = THREE.MathUtils.clamp(hit.x, -18, 18);
-        z = Math.min(-21, hit.z - 2.2 - Math.random() * 3.0);
-      } else {
-        x = (Math.random() - 0.5) * 14.0;
-        z = -24 - Math.random() * 4.0;
-      }
+      x = (Math.random() - 0.5) * 12.0;
+      z = -18 - Math.random() * 2.0;
     }
 
     group.position.set(x, 0, z);
