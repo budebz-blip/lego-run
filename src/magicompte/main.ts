@@ -89,7 +89,7 @@ function resizePadCanvas(): void {
   if (!padCanvas) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = padCanvas.clientWidth || 320;
-  const h = padCanvas.clientHeight || 136;
+  const h = padCanvas.clientHeight || 272;
   padCanvas.width = Math.round(w * dpr);
   padCanvas.height = Math.round(h * dpr);
   padCtx = padCanvas.getContext('2d');

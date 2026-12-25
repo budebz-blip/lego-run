@@ -292,7 +292,7 @@ body.mc-body {
 .mc-pad-wrap {
   position: relative;
   width: 100%;
-  height: clamp(118px, 17.5dvh, 152px);
+  height: clamp(236px, 35dvh, 304px);
   border-radius: 16px;
   overflow: hidden;
   background:
