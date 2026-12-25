@@ -1192,7 +1192,7 @@ export class MagicDuelScene {
       group,
       x,
       z,
-      speed: 2.35 + Math.random() * 0.65,
+      speed: (2.35 + Math.random() * 0.65) * 1.3,
       variant,
       bobPhase: Math.random() * Math.PI * 2,
       alive: true,
