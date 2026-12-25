@@ -6,6 +6,7 @@ import { generateMathChallenge, type MathChallenge } from './mathEngine';
 const MAX_HP = 5;
 const AUTO_SUBMIT_MS = 950;
 const DODGE_DURATION_S = 5.0;
+const WALK_DURATION_S = 10.0;
 
 type AnswerMode = 'wand' | 'buttons';
 
@@ -32,6 +33,9 @@ let busy = false;
 let dodging = false;
 let dodgeTimeLeft = 0;
 let dodgeTickTimer: number | null = null;
+let walking = false;
+let walkTimeLeft = 0;
+let walkTickTimer: number | null = null;
 let gameOver = false;
 
 // Handwriting state
@@ -47,6 +51,13 @@ function clearDodgeTick(): void {
   if (dodgeTickTimer !== null) {
     window.clearInterval(dodgeTickTimer);
     dodgeTickTimer = null;
+  }
+}
+
+function clearWalkTick(): void {
+  if (walkTickTimer !== null) {
+    window.clearInterval(walkTickTimer);
+    walkTickTimer = null;
   }
 }
 
@@ -260,6 +271,48 @@ function submitWandAnswer(): void {
   resolveAnswer(guessed);
 }
 
+function startForestWalk(): void {
+  walking = true;
+  busy = true;
+  walkTimeLeft = Math.ceil(WALK_DURATION_S);
+  clearWalkTick();
+  walkTickTimer = window.setInterval(() => {
+    walkTimeLeft = Math.max(1, walkTimeLeft - 1);
+    const banner = uiRoot.querySelector('#mc-walk-banner');
+    if (banner) banner.textContent = `🌲 Touche les monstres ! ${walkTimeLeft}s`;
+  }, 1000);
+
+  renderUi();
+
+  scene.startForestWalkPhase(
+    WALK_DURATION_S,
+    () => {
+      playerHp = Math.max(0, playerHp - 1);
+      const hpEl = uiRoot.querySelector('#mc-player-hp-orbs');
+      if (hpEl) hpEl.innerHTML = renderHpOrbs(playerHp, 'player');
+      if (playerHp <= 0) {
+        clearWalkTick();
+        walking = false;
+        busy = false;
+        gameOver = true;
+        scene.setDuelMode('defeat');
+        renderUi();
+      }
+    },
+    () => {
+      clearWalkTick();
+      walking = false;
+      busy = false;
+      if (playerHp > 0 && enemyHp > 0 && !gameOver) {
+        challenge = generateMathChallenge(challenge.text);
+        scene.setChallengeText(challenge.text);
+        renderUi();
+        setFeedback('Le sorcier rival revient !', 'warn');
+      }
+    },
+  );
+}
+
 function startDodge(): void {
   dodging = true;
   busy = true;
@@ -291,19 +344,16 @@ function startDodge(): void {
     () => {
       clearDodgeTick();
       dodging = false;
-      busy = false;
       if (playerHp > 0 && !gameOver) {
-        challenge = generateMathChallenge(challenge.text);
-        scene.setChallengeText(challenge.text);
-        renderUi();
-        setFeedback('Bien esquivé ! ✨', 'ok');
+        setFeedback('En route dans la forêt !', 'ok');
+        startForestWalk();
       }
     },
   );
 }
 
 function resolveAnswer(guessed: number, btnEl?: HTMLButtonElement): void {
-  if (busy || dodging || gameOver) return;
+  if (busy || dodging || walking || gameOver) return;
   busy = true;
   autoSubmitStart = null;
 
@@ -320,10 +370,12 @@ function resolveAnswer(guessed: number, btnEl?: HTMLButtonElement): void {
         renderUi();
         return;
       }
-      challenge = generateMathChallenge(challenge.text);
-      scene.setChallengeText(challenge.text);
-      busy = false;
       renderUi();
+      window.setTimeout(() => {
+        if (!gameOver && playerHp > 0 && enemyHp > 0) {
+          startForestWalk();
+        }
+      }, 450);
     });
   } else {
     streak = 0;
@@ -337,11 +389,13 @@ function resolveAnswer(guessed: number, btnEl?: HTMLButtonElement): void {
 
 function resetGame(): void {
   clearDodgeTick();
+  clearWalkTick();
   playerHp = MAX_HP;
   enemyHp = MAX_HP;
   streak = 0;
   busy = false;
   dodging = false;
+  walking = false;
   gameOver = false;
   strokes = [];
   activeStroke = null;
@@ -386,6 +440,12 @@ function renderUi(): void {
     <div class="mc-dodge-banner" id="mc-dodge-banner">🔥 Esquive ! ${dodgeTimeLeft}s</div>`
     : '';
 
+  const walkOverlayHtml = walking
+    ? `
+    <div class="mc-walk-overlay" id="mc-walk-overlay" aria-label="Touche les monstres pour lancer des sorts"></div>
+    <div class="mc-walk-banner" id="mc-walk-banner">🌲 Touche les monstres ! ${walkTimeLeft}s</div>`
+    : '';
+
   const modalHtml = gameOver
     ? `
     <div class="mc-modal-backdrop">
@@ -426,11 +486,12 @@ function renderUi(): void {
         <span class="mc-hp-label">Toi</span>
         <span id="mc-player-hp-orbs" style="display:inline-flex;gap:5px;">${renderHpOrbs(playerHp, 'player')}</span>
       </div>
-      <div class="mc-answer-area${dodging ? ' is-dodging' : ''}">
+      <div class="mc-answer-area${dodging || walking ? ' is-dodging' : ''}">
         ${bottomHtml}
       </div>
     </div>
     ${dodgeOverlayHtml}
+    ${walkOverlayHtml}
     ${modalHtml}
   `;
 
@@ -477,7 +538,15 @@ function renderUi(): void {
     surface?.addEventListener('pointercancel', endPointer);
   }
 
-  if (mode === 'wand' && !dodging) {
+  if (walking) {
+    const walkSurface = uiRoot.querySelector<HTMLElement>('#mc-walk-overlay');
+    walkSurface?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      scene.tapCastSpell(e.clientX, e.clientY);
+    });
+  }
+
+  if (mode === 'wand' && !dodging && !walking) {
     bindPadEvents();
     uiRoot.querySelector('#mc-clear')?.addEventListener('click', clearStrokes);
     uiRoot.querySelector('#mc-cast')?.addEventListener('click', submitWandAnswer);
@@ -538,7 +607,7 @@ function loop(now: number): void {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
   scene.update(dt);
-  if (mode === 'wand' && !dodging) {
+  if (mode === 'wand' && !dodging && !walking) {
     drawWandPad(dt);
   }
   requestAnimationFrame(loop);

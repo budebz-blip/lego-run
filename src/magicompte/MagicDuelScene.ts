@@ -59,8 +59,22 @@ interface FloatingDmg {
   maxLife: number;
 }
 
+interface ForestMonster {
+  id: number;
+  group: THREE.Group;
+  x: number;
+  z: number;
+  speed: number;
+  variant: 0 | 1 | 2;
+  bobPhase: number;
+  alive: boolean;
+}
+
 const PLAYER_MAX_X = 6.8;
 const PLAYER_MOVE_SPEED = 8.2;
+const SCROLL_MIN_Z = -26;
+const SCROLL_MAX_Z = 14;
+const SCROLL_SPAN = SCROLL_MAX_Z - SCROLL_MIN_Z;
 
 function createGlowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -255,6 +269,142 @@ function buildMushroom(color: string, scale = 1): THREE.Group {
  * expressive face, bent whimsical pointed hat with curled tip, casting hand,
  * and clawed staff holding a glowing crystal orb with an orbiting rune ring.
  */
+function createForestPathTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#15301f';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Winding mossy dirt path down the center
+  const pathGrad = ctx.createLinearGradient(120, 0, 392, 0);
+  pathGrad.addColorStop(0, 'rgba(30, 58, 38, 0)');
+  pathGrad.addColorStop(0.2, 'rgba(58, 66, 46, 0.72)');
+  pathGrad.addColorStop(0.5, 'rgba(72, 74, 52, 0.85)');
+  pathGrad.addColorStop(0.8, 'rgba(58, 66, 46, 0.72)');
+  pathGrad.addColorStop(1, 'rgba(30, 58, 38, 0)');
+  ctx.fillStyle = pathGrad;
+  ctx.fillRect(100, 0, 312, 512);
+
+  // Stepping stones & grass tufts so scrolling motion feels super clear and tactile!
+  for (let i = 0; i < 12; i++) {
+    const sy = (i / 12) * 512 + 18;
+    const sx = 256 + Math.sin(i * 1.4) * 34;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(100, 112, 92, 0.42)' : 'rgba(84, 96, 78, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, 26 + (i % 3) * 8, 12 + (i % 2) * 4, Math.sin(i) * 0.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 240; i++) {
+    const gx = Math.random() * 512;
+    const gy = Math.random() * 512;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(74, 160, 88, 0.28)' : 'rgba(14, 34, 20, 0.38)';
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, 3 + Math.random() * 5, 2 + Math.random() * 3, Math.random() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 3);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildForestMonster(variant: 0 | 1 | 2): THREE.Group {
+  const g = new THREE.Group();
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.75, 1.75),
+    new THREE.MeshBasicMaterial({
+      map: createContactShadowTexture(),
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.04;
+  g.add(shadow);
+
+  if (variant === 0) {
+    // Mossy Forest Goblin
+    const skinMat = new THREE.MeshStandardMaterial({ color: '#4ade80', roughness: 0.48 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: '#14532d', roughness: 0.6 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.54, 0.92, 10), darkMat);
+    body.position.y = 0.48;
+    body.castShadow = true;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.46, 12, 10), skinMat);
+    head.position.y = 1.08;
+    head.castShadow = true;
+    g.add(body, head);
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.52, 6), skinMat);
+      ear.position.set(side * 0.54, 1.18, 0);
+      ear.rotation.z = side * -1.18;
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), eyeMat);
+      eye.position.set(side * 0.18, 1.14, 0.39);
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.28, 5), new THREE.MeshStandardMaterial({ color: '#fde68a' }));
+      horn.position.set(side * 0.22, 1.48, 0.05);
+      horn.rotation.z = side * -0.3;
+      g.add(ear, eye, horn);
+    }
+  } else if (variant === 1) {
+    // Shadow Forest Slime
+    const slimeMat = new THREE.MeshStandardMaterial({
+      color: '#a855f7',
+      emissive: '#6b21a8',
+      emissiveIntensity: 0.42,
+      roughness: 0.2,
+    });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: '#fda4af' });
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.66, 14, 12), slimeMat);
+    dome.scale.set(1.12, 0.86, 1.05);
+    dome.position.y = 0.48;
+    dome.castShadow = true;
+    g.add(dome);
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), eyeMat);
+      eye.position.set(side * 0.24, 0.64, 0.56);
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.36, 6), slimeMat);
+      spike.position.set(side * 0.28, 1.02, -0.05);
+      spike.rotation.z = side * -0.38;
+      g.add(eye, spike);
+    }
+  } else {
+    // Armored Crimson Forest Beetle
+    const shellMat = new THREE.MeshStandardMaterial({
+      color: '#dc2626',
+      emissive: '#7f1d1d',
+      emissiveIntensity: 0.25,
+      roughness: 0.32,
+      metalness: 0.3,
+    });
+    const darkMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.6 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: '#fde047' });
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 10), shellMat);
+    shell.scale.set(1.0, 0.68, 1.24);
+    shell.position.y = 0.48;
+    shell.castShadow = true;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), darkMat);
+    head.position.set(0, 0.42, 0.66);
+    g.add(shell, head);
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), eyeMat);
+      eye.position.set(side * 0.16, 0.5, 0.88);
+      const mand = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.42, 5), darkMat);
+      mand.rotation.x = Math.PI / 2;
+      mand.rotation.z = side * 0.32;
+      mand.position.set(side * 0.2, 0.34, 1.0);
+      g.add(eye, mand);
+    }
+  }
+
+  g.scale.setScalar(1.08);
+  return g;
+}
+
 function buildWizardMesh(opts: {
   robeColor: string;
   cloakColor: string;
@@ -532,6 +682,13 @@ export class MagicDuelScene {
   private readonly challengeMat: THREE.ShaderMaterial;
   private readonly challengeMesh: THREE.Mesh;
 
+  private readonly forestPathTex: THREE.CanvasTexture;
+  private readonly clearingMesh: THREE.Mesh;
+  private readonly runePlane: THREE.Mesh;
+  private readonly scrollProps: THREE.Object3D[] = [];
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly tapPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.0);
+
   private readonly embers: THREE.Points;
   private readonly emberPhases: Float32Array;
   private readonly fxGroup = new THREE.Group();
@@ -540,6 +697,8 @@ export class MagicDuelScene {
 
   private projectiles: SpellProjectile[] = [];
   private dodgeFireballs: DodgeFireball[] = [];
+  private monsters: ForestMonster[] = [];
+  private nextMonsterId = 1;
   private particles: BurstParticle[] = [];
   private rings: ShockRing[] = [];
   private floats: FloatingDmg[] = [];
@@ -559,6 +718,17 @@ export class MagicDuelScene {
   private dodgeVolleysSent = 0;
   private dodgeOnHit: (() => void) | null = null;
   private dodgeOnComplete: (() => void) | null = null;
+
+  // 10s scrolling forest walk & monster zap phase state
+  private walkActive = false;
+  private walkElapsed = 0;
+  private walkDuration = 10.0;
+  private walkNextMonster = 0.45;
+  private walkOnHit: (() => void) | null = null;
+  private walkOnComplete: (() => void) | null = null;
+  private scrollSpeed = 0;
+  private enemyOffsetZ = 0;
+  private spellCooldown = 0;
 
   private time = 0;
   private runePulse = 0;
@@ -617,67 +787,84 @@ export class MagicDuelScene {
     rimBot.position.set(0, 4.8, 5.2);
     this.scene.add(rimBot);
 
-    // Wide forest mossy floor
+    // Wide forest mossy floor with scrolling dirt path texture
+    this.forestPathTex = createForestPathTexture();
     const forestFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(130, 130),
-      new THREE.MeshStandardMaterial({ color: '#132a1c', roughness: 0.95 }),
+      new THREE.PlaneGeometry(34, 80),
+      new THREE.MeshStandardMaterial({ map: this.forestPathTex, roughness: 0.94 }),
     );
     forestFloor.rotation.x = -Math.PI / 2;
-    forestFloor.position.y = -0.05;
+    forestFloor.position.set(0, -0.04, -4);
     forestFloor.receiveShadow = true;
     this.scene.add(forestFloor);
 
-    // Large mossy stone clearing spanning both distant wizards
-    const clearingTex = createForestClearingTexture();
-    const clearing = new THREE.Mesh(
-      new THREE.CircleGeometry(15.5, 48),
-      new THREE.MeshStandardMaterial({ map: clearingTex, roughness: 0.88, metalness: 0.04 }),
+    const outerFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(140, 140),
+      new THREE.MeshStandardMaterial({ color: '#132a1c', roughness: 0.96 }),
     );
-    clearing.rotation.x = -Math.PI / 2;
-    clearing.position.set(0, 0.0, -2.4);
-    clearing.receiveShadow = true;
-    this.scene.add(clearing);
+    outerFloor.rotation.x = -Math.PI / 2;
+    outerFloor.position.y = -0.08;
+    this.scene.add(outerFloor);
+
+    // Large mossy stone clearing spanning both distant wizards (fades softly during forest walk!)
+    const clearingTex = createForestClearingTexture();
+    this.clearingMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(15.5, 48),
+      new THREE.MeshStandardMaterial({
+        map: clearingTex,
+        roughness: 0.88,
+        metalness: 0.04,
+        transparent: true,
+        opacity: 1,
+      }),
+    );
+    this.clearingMesh.rotation.x = -Math.PI / 2;
+    this.clearingMesh.position.set(0, 0.0, -2.4);
+    this.clearingMesh.receiveShadow = true;
+    this.scene.add(this.clearingMesh);
 
     // Rotating GLSL arcane rune circle centered between the wizards
     this.runeMat = createRuneCircleShaderMaterial();
-    const runePlane = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 13.2), this.runeMat);
-    runePlane.rotation.x = -Math.PI / 2;
-    runePlane.position.set(0, 0.03, -2.4);
-    this.scene.add(runePlane);
+    this.runePlane = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 13.2), this.runeMat);
+    this.runePlane.rotation.x = -Math.PI / 2;
+    this.runePlane.position.set(0, 0.03, -2.4);
+    this.scene.add(this.runePlane);
 
-    // Surrounding enchanted forest: pine trees, leafy oaks, mossy boulders, glowing mushrooms!
-    for (let i = 0; i < 32; i++) {
-      const a = (i / 32) * Math.PI * 2 + 0.08;
-      // Keep direct camera sightline clear at front (south, a around PI/2)
-      const isFrontSightline = Math.sin(a) > 0.62 && Math.abs(Math.cos(a)) < 0.58;
-      if (isFrontSightline) continue;
-      const dist = 14.8 + (i % 3) * 2.8;
-      const tx = Math.cos(a) * dist;
-      const tz = Math.sin(a) * dist - 2.6;
+    // Scrolling enchanted forest corridor: left & right flanks of pine trees, leafy oaks, boulders & mushrooms!
+    for (let i = 0; i < 28; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const row = Math.floor(i / 2);
+      const tz = SCROLL_MIN_Z + (row / 14) * SCROLL_SPAN + (side > 0 ? 1.2 : 0);
+      const dist = 10.6 + ((row * 3) % 4) * 1.9;
+      const tx = side * dist;
       const sc = 1.05 + (i % 4) * 0.22;
       const tree = i % 3 === 0 ? buildLeafyTree(sc, i) : buildPineTree(sc, i);
       tree.position.set(tx, 0, tz);
       this.scene.add(tree);
+      this.scrollProps.push(tree);
     }
 
-    // Back-row deeper forest silhouette trees
-    for (let i = 0; i < 16; i++) {
-      const tx = -22 + i * 3.0;
-      const tz = -18.5 - (i % 2) * 3.0;
-      const tree = i % 2 === 0 ? buildPineTree(1.55, i + 7) : buildLeafyTree(1.45, i + 11);
+    // Outer deeper forest silhouette row (also scrolls seamlessly!)
+    for (let i = 0; i < 20; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const row = Math.floor(i / 2);
+      const tz = SCROLL_MIN_Z + (row / 10) * SCROLL_SPAN + 0.8;
+      const tx = side * (16.5 + (row % 3) * 2.2);
+      const tree = i % 2 === 0 ? buildPineTree(1.52, i + 7) : buildLeafyTree(1.42, i + 11);
       tree.position.set(tx, 0, tz);
       this.scene.add(tree);
+      this.scrollProps.push(tree);
     }
 
-    // Mossy boulders & glowing mushrooms bordering the wide clearing
+    // Scrolling mossy boulders bordering the forest path
     const rockMat = new THREE.MeshStandardMaterial({ color: '#4b5563', roughness: 0.88 });
     const rockCoords: Array<[number, number, number]> = [
-      [-10.2, -6.2, 0.92],
-      [10.4, -5.8, 0.88],
-      [-9.8, 2.2, 0.82],
-      [10.0, 2.4, 0.86],
-      [-7.2, -12.0, 1.05],
-      [7.4, -11.6, 0.98],
+      [-9.4, -18.0, 0.92],
+      [9.6, -12.0, 0.88],
+      [-9.2, -5.0, 0.82],
+      [9.4, 2.2, 0.86],
+      [-8.8, 8.2, 0.95],
+      [9.0, -22.0, 1.02],
     ];
     for (const [rx, rz, rs] of rockCoords) {
       const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 0), rockMat);
@@ -686,16 +873,19 @@ export class MagicDuelScene {
       rock.castShadow = true;
       rock.receiveShadow = true;
       this.scene.add(rock);
+      this.scrollProps.push(rock);
     }
 
+    // Scrolling glowing mushrooms bordering the path
     const mushColors = ['#38bdf8', '#f472b6', '#fde047'];
     for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * Math.PI * 2 + 0.35;
-      if (Math.sin(a) > 0.55) continue;
-      const r = 10.6 + (i % 2) * 1.6;
+      const side = i % 2 === 0 ? -1 : 1;
+      const row = Math.floor(i / 2);
+      const tz = SCROLL_MIN_Z + (row / 7) * SCROLL_SPAN + (side > 0 ? 2.1 : 0);
       const mush = buildMushroom(mushColors[i % mushColors.length], 1.0 + (i % 3) * 0.25);
-      mush.position.set(Math.cos(a) * r, 0, Math.sin(a) * r - 2.4);
+      mush.position.set(side * (8.4 + (i % 2) * 1.4), 0, tz);
       this.scene.add(mush);
+      this.scrollProps.push(mush);
     }
 
     // 4 forest stone braziers with animated GLSL flames
@@ -886,6 +1076,7 @@ export class MagicDuelScene {
     this.mode = mode;
     if (mode !== 'duel') {
       this.stopDodgePhase();
+      this.stopForestWalkPhase();
     }
     if (mode === 'victory') {
       this.spawnExplosion(0, 1.8, this.enemyBaseZ, '#facc15', '#38bdf8', 28);
@@ -935,6 +1126,126 @@ export class MagicDuelScene {
     }
     this.dodgeFireballs = [];
     this.challengeMesh.visible = true;
+  }
+
+  /**
+   * Starts the ~10-second scrolling forest walk phase between math challenges:
+   * the opposing wizard leaves, forest scrolls downward, and monsters crawl out one by one.
+   */
+  startForestWalkPhase(
+    duration: number,
+    onPlayerHit: () => void,
+    onComplete: () => void,
+  ): void {
+    this.stopDodgePhase();
+    this.stopForestWalkPhase();
+    this.walkActive = true;
+    this.walkElapsed = 0;
+    this.walkDuration = duration;
+    this.walkNextMonster = 0.65;
+    this.walkOnHit = onPlayerHit;
+    this.walkOnComplete = onComplete;
+    this.challengeMesh.visible = false;
+  }
+
+  stopForestWalkPhase(): void {
+    this.walkActive = false;
+    this.walkOnHit = null;
+    this.walkOnComplete = null;
+    for (const m of this.monsters) {
+      if (m.alive) {
+        this.spawnExplosion(m.x, 0.85, m.z, '#a7f3d0', '#4ade80', 7);
+      }
+      this.fxGroup.remove(m.group);
+    }
+    this.monsters = [];
+    this.challengeMesh.visible = true;
+  }
+
+  private spawnForestMonster(): void {
+    const variant = (Math.floor(Math.random() * 3) as 0 | 1 | 2);
+    const group = buildForestMonster(variant);
+    // Crawl out from either the top forest edge or slightly from the left/right edges!
+    const fromSide = Math.random() < 0.35;
+    const x = fromSide
+      ? (Math.random() < 0.5 ? -1 : 1) * (6.2 + Math.random() * 1.4)
+      : (Math.random() - 0.5) * 9.0;
+    const z = fromSide ? -6.5 - Math.random() * 3.5 : -13.5 - Math.random() * 1.5;
+    group.position.set(x, 0, z);
+    this.fxGroup.add(group);
+    this.monsters.push({
+      id: this.nextMonsterId++,
+      group,
+      x,
+      z,
+      speed: 2.35 + Math.random() * 0.65,
+      variant,
+      bobPhase: Math.random() * Math.PI * 2,
+      alive: true,
+    });
+  }
+
+  /** Cast a flashy curved spell toward the tapped screen coordinate (auto-locking nearby monsters). */
+  tapCastSpell(clientX: number, clientY: number): void {
+    if (!this.walkActive || this.spellCooldown > 0) return;
+    this.spellCooldown = 0.16;
+
+    const rect = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+      -(((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1),
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hitPoint = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.tapPlane, hitPoint)) {
+      hitPoint.set(0, 1.0, -4.0);
+    }
+
+    // Generous magnetic auto-aim toward the closest monster near the tap!
+    let targetMonster: ForestMonster | null = null;
+    let bestDist = 3.6;
+    for (const m of this.monsters) {
+      if (!m.alive) continue;
+      const d = Math.hypot(m.x - hitPoint.x, m.z - hitPoint.z);
+      if (d < bestDist) {
+        bestDist = d;
+        targetMonster = m;
+      }
+    }
+
+    const start = new THREE.Vector3(this.playerX + 0.35, 2.25, this.playerBaseZ - 0.5);
+    const end = targetMonster
+      ? new THREE.Vector3(targetMonster.x, 1.0, targetMonster.z)
+      : new THREE.Vector3(
+          THREE.MathUtils.clamp(hitPoint.x, -9.5, 9.5),
+          1.0,
+          THREE.MathUtils.clamp(hitPoint.z, -15.5, this.playerBaseZ - 1.2),
+        );
+
+    this.playerCastAnim = 0.36;
+    this.runePulse = 0.65;
+    this.spawnCurvedSpell(start, end, '#ffffff', '#38bdf8', () => {
+      if (targetMonster && targetMonster.alive) {
+        this.destroyMonster(targetMonster);
+      } else {
+        // Check splash radius in case a monster crawled into the blast
+        for (const m of this.monsters) {
+          if (m.alive && Math.hypot(m.x - end.x, m.z - end.z) < 2.2) {
+            this.destroyMonster(m);
+          }
+        }
+        this.spawnExplosion(end.x, 0.9, end.z, '#38bdf8', '#fde047', 12);
+      }
+    });
+  }
+
+  private destroyMonster(m: ForestMonster): void {
+    if (!m.alive) return;
+    m.alive = false;
+    this.fxGroup.remove(m.group);
+    const colA = m.variant === 0 ? '#4ade80' : m.variant === 1 ? '#c084fc' : '#f87171';
+    this.spawnExplosion(m.x, 1.0, m.z, colA, '#fde047', 20);
+    this.shake(0.2, 0.14);
   }
 
   private spawnHomingFireball(): void {
@@ -1245,6 +1556,34 @@ export class MagicDuelScene {
     }
     posAttr.needsUpdate = true;
 
+    // Cooldown for tap-casting spells during walk phase
+    if (this.spellCooldown > 0) this.spellCooldown = Math.max(0, this.spellCooldown - cdt);
+
+    // Smooth forest scroll speed ramp during the 10-second walk phase
+    const targetScroll = this.walkActive ? 7.4 : 0;
+    this.scrollSpeed += (targetScroll - this.scrollSpeed) * Math.min(1, cdt * 3.8);
+    if (this.scrollSpeed > 0.05) {
+      // Scroll forest path texture downward (+Z direction toward camera)
+      this.forestPathTex.offset.y += (this.scrollSpeed / 26.6) * cdt;
+      for (const prop of this.scrollProps) {
+        prop.position.z += this.scrollSpeed * cdt;
+        if (prop.position.z > SCROLL_MAX_Z) {
+          prop.position.z -= SCROLL_SPAN;
+        }
+      }
+    }
+
+    // Fade stone clearing & rune circle softly while walking through the forest
+    const clearMat = this.clearingMesh.material as THREE.MeshStandardMaterial;
+    const targetOpacity = this.walkActive ? 0.0 : 1.0;
+    clearMat.opacity += (targetOpacity - clearMat.opacity) * Math.min(1, cdt * 3.8);
+    this.clearingMesh.visible = clearMat.opacity > 0.03;
+    this.runePlane.visible = !this.walkActive && this.mode === 'duel';
+
+    // Slide opposing wizard off the top of the screen during walk, and glide back for duels!
+    const targetEnemyOffZ = this.walkActive ? -18.0 : 0.0;
+    this.enemyOffsetZ += (targetEnemyOffZ - this.enemyOffsetZ) * Math.min(1, cdt * 3.2);
+
     // Smooth gradual free movement across the forest clearing (no discrete lanes!)
     const targetVx = this.dodgeActive ? this.moveInput * PLAYER_MOVE_SPEED : 0;
     const accel = this.dodgeActive ? 14 : 7;
@@ -1265,9 +1604,27 @@ export class MagicDuelScene {
     } else {
       // Gently glide back toward center between dodge rounds
       this.playerX += (0 - this.playerX) * Math.min(1, cdt * 3.5);
-      this.playerStepPuffTimer = 0;
+      if (this.walkActive && this.scrollSpeed > 2.0) {
+        this.playerStepPuffTimer -= cdt;
+        if (this.playerStepPuffTimer <= 0) {
+          this.playerStepPuffTimer = 0.18;
+          this.spawnTrailSpark(
+            this.playerX + (Math.random() - 0.5) * 0.55,
+            0.14,
+            this.playerBaseZ + 0.35,
+            '#a7f3d0',
+            0.48,
+            0.36,
+            0.45,
+          );
+        }
+      } else {
+        this.playerStepPuffTimer = 0;
+      }
     }
-    const targetTilt = THREE.MathUtils.clamp(-this.playerVx * 0.042, -0.34, 0.34);
+    const targetTilt = this.walkActive
+      ? Math.sin(this.time * 9.5) * 0.08
+      : THREE.MathUtils.clamp(-this.playerVx * 0.042, -0.34, 0.34);
     this.playerTilt += (targetTilt - this.playerTilt) * Math.min(1, cdt * 12);
 
     // Update wizards idle/cast/recoil/orb ring rotation
@@ -1279,7 +1636,9 @@ export class MagicDuelScene {
     this.playerWizard.orbRing.rotation.z = this.time * 2.6;
     this.enemyWizard.orbRing.rotation.z = -this.time * 2.8;
 
-    const pBob = Math.sin(this.time * 2.8) * 0.07;
+    const pBob = this.walkActive
+      ? Math.abs(Math.sin(this.time * 9.5)) * 0.24
+      : Math.sin(this.time * 2.8) * 0.07;
     const eBob = Math.sin(this.time * 2.5 + 1.4) * 0.07;
     const pRecoilZ = this.playerHurtAnim > 0 ? Math.sin(this.playerHurtAnim * 18) * 0.35 : 0;
     const eRecoilZ = this.enemyHurtAnim > 0 ? -Math.sin(this.enemyHurtAnim * 18) * 0.35 : 0;
@@ -1292,19 +1651,68 @@ export class MagicDuelScene {
     this.playerWizard.group.rotation.z = this.playerTilt;
     this.playerWizard.staffPivot.rotation.x =
       -0.1 - (this.playerCastAnim > 0 ? Math.sin((this.playerCastAnim / 0.52) * Math.PI) * 0.9 : 0);
-    this.playerWizard.leftArmPivot.rotation.x = -0.25 + Math.sin(this.time * 2.4) * 0.1;
+    this.playerWizard.leftArmPivot.rotation.x = -0.25 + Math.sin(this.time * (this.walkActive ? 9.5 : 2.4)) * (this.walkActive ? 0.35 : 0.1);
     this.playerWizard.group.visible = this.mode !== 'defeat' || Math.floor(this.time * 6) % 2 === 0;
 
     this.enemyWizard.group.position.set(
       0,
       eBob,
-      this.enemyBaseZ + eRecoilZ,
+      this.enemyBaseZ + this.enemyOffsetZ + eRecoilZ,
     );
+    this.enemyWizard.group.visible = this.enemyOffsetZ > -14.5;
     this.enemyWizard.staffPivot.rotation.x =
       -0.1 - (this.enemyCastAnim > 0 ? Math.sin((this.enemyCastAnim / 0.45) * Math.PI) * 0.95 : 0);
     this.enemyWizard.leftArmPivot.rotation.x = -0.3 + Math.sin(this.time * 2.8) * 0.12;
     this.enemyWizard.group.scale.setScalar(this.mode === 'victory' ? 0.65 : 1.0);
     this.enemyWizard.group.rotation.z = this.mode === 'victory' ? 0.45 : 0;
+
+    // 10-second Forest Walk & Monster Zap Phase!
+    if (this.walkActive) {
+      this.walkElapsed += cdt;
+      if (this.walkElapsed < this.walkDuration - 1.4 && this.walkElapsed >= this.walkNextMonster) {
+        this.spawnForestMonster();
+        this.walkNextMonster += 1.35 + Math.random() * 0.4;
+      }
+      if (this.walkElapsed >= this.walkDuration) {
+        const done = this.walkOnComplete;
+        this.stopForestWalkPhase();
+        done?.();
+      }
+    }
+
+    // Advance forest monsters crawling one by one toward the player wizard
+    for (let i = this.monsters.length - 1; i >= 0; i--) {
+      const m = this.monsters[i];
+      if (!m.alive) {
+        this.monsters.splice(i, 1);
+        continue;
+      }
+      const dx = this.playerX - m.x;
+      const dz = this.playerBaseZ - m.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 1.18) {
+        // Monster reached the player!
+        m.alive = false;
+        this.fxGroup.remove(m.group);
+        this.monsters.splice(i, 1);
+        this.playerHurtAnim = 0.55;
+        this.spawnExplosion(this.playerX, 1.3, this.playerBaseZ, '#ef4444', '#a855f7', 20);
+        this.spawnFloatingDmg(this.playerX, 2.7, this.playerBaseZ, '#fb7185');
+        this.shake(0.32, 0.22);
+        this.walkOnHit?.();
+        continue;
+      }
+      const nx = dx / Math.max(0.01, dist);
+      const nz = dz / Math.max(0.01, dist);
+      m.x += nx * m.speed * cdt;
+      m.z += nz * m.speed * cdt;
+      m.group.position.set(
+        m.x,
+        Math.abs(Math.sin(this.time * 8 + m.bobPhase)) * 0.18,
+        m.z,
+      );
+      m.group.rotation.y = Math.atan2(nx, nz);
+    }
 
     // 5-second Fireball Dodge Phase (1 gentle-homing fireball every 1s!)
     if (this.dodgeActive) {
