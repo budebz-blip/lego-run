@@ -1364,17 +1364,17 @@ export class MagicDuelScene {
       this.camera.fov = 54;
       this.camera.position.set(0, 23.8, 19.6);
       this.camera.lookAt(0, 0.2, 0.6);
-      this.challengeMesh.scale.setScalar(2.05);
+      this.challengeMesh.scale.setScalar(1.4);
     } else if (aspect < 1.15) {
       this.camera.fov = 50;
       this.camera.position.set(0, 22.0, 18.4);
       this.camera.lookAt(0, 0.4, 0.1);
-      this.challengeMesh.scale.setScalar(2.55);
+      this.challengeMesh.scale.setScalar(1.58);
     } else {
       this.camera.fov = 46;
       this.camera.position.set(0, 20.4, 17.0);
       this.camera.lookAt(0, 0.6, -0.5);
-      this.challengeMesh.scale.setScalar(2.9);
+      this.challengeMesh.scale.setScalar(1.73);
     }
     this.camera.updateProjectionMatrix();
   }
