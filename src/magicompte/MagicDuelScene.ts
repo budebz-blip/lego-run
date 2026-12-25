@@ -12,9 +12,18 @@ interface SpellProjectile {
   end: THREE.Vector3;
   progress: number;
   duration: number;
-  fromPlayer: boolean;
   shaderMat: THREE.ShaderMaterial;
   onImpact: () => void;
+}
+
+interface DodgeFireball {
+  group: THREE.Group;
+  laneX: number;
+  z: number;
+  speed: number;
+  hitChecked: boolean;
+  shaderMat: THREE.ShaderMaterial;
+  telegraph: THREE.Mesh;
 }
 
 interface BurstParticle {
@@ -41,6 +50,8 @@ interface FloatingDmg {
   maxLife: number;
 }
 
+const LANE_XS = [-2.7, 0, 2.7] as const;
+
 function createGlowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 64;
@@ -57,34 +68,70 @@ function createGlowTexture(): THREE.CanvasTexture {
   return t;
 }
 
-function createFloorStoneTexture(): THREE.CanvasTexture {
+function createContactShadowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  g.addColorStop(0, 'rgba(5, 14, 10, 0.65)');
+  g.addColorStop(0.55, 'rgba(5, 14, 10, 0.3)');
+  g.addColorStop(1, 'rgba(5, 14, 10, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.needsUpdate = true;
+  return t;
+}
+
+function createForestClearingTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#1e2238';
+
+  // Rich mossy grass base
+  const rad = ctx.createRadialGradient(256, 256, 30, 256, 256, 260);
+  rad.addColorStop(0, '#3a4a37');
+  rad.addColorStop(0.46, '#2d4530');
+  rad.addColorStop(0.75, '#1f3b28');
+  rad.addColorStop(1, '#14291b');
+  ctx.fillStyle = rad;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Radial flagstones
+  // Subtle carved stone clearing ring inside the moss
   const cx = 256;
   const cy = 256;
-  for (let r = 248; r >= 36; r -= 42) {
+  for (let r = 196; r >= 68; r -= 42) {
     const segs = Math.max(8, Math.floor((Math.PI * 2 * r) / 56));
     for (let i = 0; i < segs; i++) {
-      const a0 = (i / segs) * Math.PI * 2 + (r % 84 === 0 ? 0.1 : 0);
-      const a1 = ((i + 1) / segs) * Math.PI * 2 - 0.018;
+      const a0 = (i / segs) * Math.PI * 2 + (r % 84 === 0 ? 0.12 : 0);
+      const a1 = ((i + 1) / segs) * Math.PI * 2 - 0.03;
       ctx.beginPath();
       ctx.arc(cx, cy, r, a0, a1);
-      ctx.arc(cx, cy, Math.max(8, r - 38), a1, a0, true);
+      ctx.arc(cx, cy, Math.max(24, r - 34), a1, a0, true);
       ctx.closePath();
-      const shade = 26 + ((i * 17 + r * 3) % 16);
-      ctx.fillStyle = `rgb(${shade}, ${shade + 5}, ${shade + 22})`;
+      const s = 54 + ((i * 19 + r * 3) % 18);
+      ctx.fillStyle = `rgba(${s}, ${s + 8}, ${s + 2}, 0.58)`;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(10, 12, 24, 0.72)';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(18, 36, 24, 0.5)';
+      ctx.lineWidth = 2.5;
       ctx.stroke();
     }
   }
+
+  // Scattered grass blades & mossy speckles
+  for (let i = 0; i < 420; i++) {
+    const gx = Math.random() * 512;
+    const gy = Math.random() * 512;
+    const dist = Math.hypot(gx - 256, gy - 256);
+    if (dist < 140 && Math.random() < 0.65) continue;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(74, 150, 82, 0.28)' : 'rgba(20, 48, 28, 0.35)';
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, 3 + Math.random() * 4, 2 + Math.random() * 3, Math.random() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
@@ -110,142 +157,351 @@ function createMinusOneTexture(color: string): THREE.CanvasTexture {
   return t;
 }
 
+function buildPineTree(scale: number, seed: number): THREE.Group {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.29, 1.5, 7),
+    new THREE.MeshStandardMaterial({ color: '#4a2e1b', roughness: 0.92 }),
+  );
+  trunk.position.y = 0.75;
+  trunk.castShadow = true;
+  g.add(trunk);
+
+  const greens = ['#154731', '#1b5e3f', '#226d47'];
+  for (let tier = 0; tier < 3; tier++) {
+    const r = (1.38 - tier * 0.32) * (0.94 + (seed % 3) * 0.05);
+    const h = 1.65 - tier * 0.2;
+    const mat = new THREE.MeshStandardMaterial({
+      color: greens[(tier + Math.floor(seed)) % greens.length],
+      roughness: 0.85,
+    });
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), mat);
+    cone.position.y = 1.65 + tier * 0.98;
+    cone.rotation.y = seed + tier * 0.4;
+    cone.castShadow = true;
+    cone.receiveShadow = true;
+    g.add(cone);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+function buildLeafyTree(scale: number, seed: number): THREE.Group {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.2, 0.32, 1.8, 7),
+    new THREE.MeshStandardMaterial({ color: '#5c3a21', roughness: 0.9 }),
+  );
+  trunk.position.y = 0.9;
+  trunk.castShadow = true;
+  g.add(trunk);
+
+  const leafColors = ['#2d6a4f', '#40916c', '#1b4332'];
+  const mat = new THREE.MeshStandardMaterial({
+    color: leafColors[Math.floor(seed) % leafColors.length],
+    roughness: 0.8,
+  });
+  const puffs: Array<[number, number, number, number]> = [
+    [0, 2.35, 0, 1.05],
+    [-0.58, 2.05, 0.25, 0.72],
+    [0.62, 2.1, -0.2, 0.74],
+    [0.12, 2.9, 0.15, 0.68],
+  ];
+  for (const [px, py, pz, r] of puffs) {
+    const m = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), mat);
+    m.position.set(px, py, pz);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    g.add(m);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+function buildMushroom(color: string, scale = 1): THREE.Group {
+  const g = new THREE.Group();
+  const stem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.08, 0.11, 0.28, 7),
+    new THREE.MeshStandardMaterial({ color: '#fef3c7', roughness: 0.8 }),
+  );
+  stem.position.y = 0.14;
+  const cap = new THREE.Mesh(
+    new THREE.ConeGeometry(0.28, 0.22, 8),
+    new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 0.38,
+      roughness: 0.5,
+    }),
+  );
+  cap.position.y = 0.32;
+  g.add(stem, cap);
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/**
+ * Richer, heroic stylized 3D wizard with layered robe, cape, shoulder pauldrons,
+ * expressive face, bent whimsical pointed hat with curled tip, casting hand,
+ * and clawed staff holding a glowing crystal orb with an orbiting rune ring.
+ */
 function buildWizardMesh(opts: {
   robeColor: string;
+  cloakColor: string;
   trimColor: string;
   hatColor: string;
   orbColor: string;
   skinColor: string;
   beardColor?: string;
-}): { group: THREE.Group; staffPivot: THREE.Group; bodyMesh: THREE.Mesh; orbMat: THREE.MeshStandardMaterial } {
+  scarfColor?: string;
+}): {
+  group: THREE.Group;
+  staffPivot: THREE.Group;
+  leftArmPivot: THREE.Group;
+  orbRing: THREE.Mesh;
+} {
   const group = new THREE.Group();
 
   const robeMat = new THREE.MeshStandardMaterial({
     color: opts.robeColor,
-    roughness: 0.48,
-    metalness: 0.12,
+    roughness: 0.45,
+    metalness: 0.1,
+  });
+  const cloakMat = new THREE.MeshStandardMaterial({
+    color: opts.cloakColor,
+    roughness: 0.55,
+    metalness: 0.08,
+    side: THREE.DoubleSide,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: opts.trimColor,
-    roughness: 0.25,
-    metalness: 0.55,
+    roughness: 0.22,
+    metalness: 0.62,
     emissive: opts.trimColor,
-    emissiveIntensity: 0.18,
+    emissiveIntensity: 0.22,
   });
   const hatMat = new THREE.MeshStandardMaterial({
     color: opts.hatColor,
     roughness: 0.42,
-    metalness: 0.15,
+    metalness: 0.12,
   });
   const skinMat = new THREE.MeshStandardMaterial({
     color: opts.skinColor,
-    roughness: 0.4,
+    roughness: 0.38,
   });
 
-  // Layered flowing robe cone
-  const bodyMesh = new THREE.Mesh(new THREE.ConeGeometry(0.76, 1.95, 16), robeMat);
-  bodyMesh.position.y = 0.98;
-  bodyMesh.castShadow = true;
-  bodyMesh.receiveShadow = true;
-  group.add(bodyMesh);
+  // Soft contact shadow under wizard
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.2, 2.2),
+    new THREE.MeshBasicMaterial({
+      map: createContactShadowTexture(),
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.04;
+  group.add(shadow);
 
-  // Decorative hem ring & belt
-  const hem = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.075, 8, 22), trimMat);
+  // Flared inner robe + subtle boots peeking underneath
+  const lowerRobe = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.86, 1.32, 16), robeMat);
+  lowerRobe.position.y = 0.68;
+  lowerRobe.castShadow = true;
+  lowerRobe.receiveShadow = true;
+  group.add(lowerRobe);
+
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.46, 0.62, 14), robeMat);
+  torso.position.y = 1.48;
+  torso.castShadow = true;
+  group.add(torso);
+
+  // Vertical golden center sash + horizontal belt with buckle
+  const sash = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.24, 0.08), trimMat);
+  sash.position.set(0, 0.92, 0.56);
+  sash.rotation.x = -0.22;
+  group.add(sash);
+
+  const hem = new THREE.Mesh(new THREE.TorusGeometry(0.84, 0.068, 8, 24), trimMat);
   hem.rotation.x = Math.PI / 2;
-  hem.position.y = 0.1;
+  hem.position.y = 0.08;
   group.add(hem);
 
-  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.07, 8, 20), trimMat);
+  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.068, 8, 20), trimMat);
   belt.rotation.x = Math.PI / 2;
-  belt.position.y = 0.88;
+  belt.position.y = 1.22;
   group.add(belt);
 
-  // Shoulders mantle
-  const mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.56, 0.34, 14), trimMat);
-  mantle.position.y = 1.62;
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.12), trimMat);
+  buckle.position.set(0, 1.22, 0.46);
+  group.add(buckle);
+
+  // Sweeping rear cape/cloak
+  const cape = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.44, 0.98, 1.56, 14, 1, true, Math.PI * 0.62, Math.PI * 0.76),
+    cloakMat,
+  );
+  cape.position.set(0, 0.96, -0.06);
+  cape.rotation.x = 0.12;
+  cape.castShadow = true;
+  group.add(cape);
+
+  // Shoulder mantle + rounded pauldrons
+  const mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.64, 0.32, 14), cloakMat);
+  mantle.position.y = 1.72;
   group.add(mantle);
 
-  // Head
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 14), skinMat);
-  head.position.y = 2.02;
+  for (const sx of [-0.5, 0.5]) {
+    const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), trimMat);
+    pauldron.scale.set(1.1, 0.72, 1.0);
+    pauldron.position.set(sx, 1.74, 0);
+    group.add(pauldron);
+  }
+
+  // Optional flowing hero scarf
+  if (opts.scarfColor) {
+    const scarfMat = new THREE.MeshStandardMaterial({ color: opts.scarfColor, roughness: 0.55 });
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.09, 8, 18), scarfMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = 1.88;
+    group.add(collar);
+  }
+
+  // Expressive sculpted head
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 14), skinMat);
+  head.position.y = 2.16;
   head.castShadow = true;
   group.add(head);
 
-  // Eyes facing +Z (front of wizard)
-  const eyeMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
-  for (const ex of [-0.11, 0.11]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), eyeMat);
-    eye.position.set(ex, 2.06, 0.29);
-    group.add(eye);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), skinMat);
+  nose.position.set(0, 2.14, 0.35);
+  group.add(nose);
+
+  const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+  const pupilMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
+  const browMat = new THREE.MeshStandardMaterial({
+    color: opts.beardColor ? '#cbd5e1' : '#451a03',
+    roughness: 0.6,
+  });
+  for (const side of [-1, 1]) {
+    const eyeW = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 8), eyeWhiteMat);
+    eyeW.position.set(side * 0.13, 2.22, 0.30);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), pupilMat);
+    pupil.position.set(side * 0.13, 2.22, 0.355);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.035, 0.04), browMat);
+    brow.position.set(side * 0.13, 2.31, 0.32);
+    brow.rotation.z = opts.beardColor ? side * -0.22 : side * 0.08;
+    group.add(eyeW, pupil, brow);
   }
 
-  // Optional wizard beard
   if (opts.beardColor) {
-    const beardMat = new THREE.MeshStandardMaterial({ color: opts.beardColor, roughness: 0.65 });
-    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.56, 10), beardMat);
+    const beardMat = new THREE.MeshStandardMaterial({ color: opts.beardColor, roughness: 0.68 });
+    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.68, 12), beardMat);
     beard.rotation.x = Math.PI;
-    beard.position.set(0, 1.72, 0.2);
+    beard.position.set(0, 1.82, 0.22);
     group.add(beard);
+    const mustache = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.1), beardMat);
+    mustache.position.set(0, 2.04, 0.32);
+    group.add(mustache);
   }
 
-  // Classic tall pointed wizard hat with brim & golden band
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.72, 0.09, 22), hatMat);
-  brim.position.y = 2.28;
+  // Bent whimsical wizard hat with wide curved brim, gold band, and glowing star tip!
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.82, 0.08, 24), hatMat);
+  brim.position.y = 2.44;
   brim.castShadow = true;
   group.add(brim);
 
-  const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.39, 0.13, 18), trimMat);
-  hatBand.position.y = 2.36;
+  const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.43, 0.13, 18), trimMat);
+  hatBand.position.y = 2.52;
   group.add(hatBand);
 
-  const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.36, 1.18, 16), hatMat);
-  hatCone.position.set(0, 2.9, -0.06);
-  hatCone.rotation.x = -0.14;
-  hatCone.castShadow = true;
-  group.add(hatCone);
+  const hatLower = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.4, 0.72, 16), hatMat);
+  hatLower.position.set(0, 2.86, -0.05);
+  hatLower.rotation.x = -0.18;
+  hatLower.castShadow = true;
+  group.add(hatLower);
 
-  const hatStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), trimMat);
-  hatStar.position.set(0, 3.45, -0.14);
+  const hatTip = new THREE.Mesh(new THREE.ConeGeometry(0.23, 0.82, 14), hatMat);
+  hatTip.position.set(0.06, 3.38, -0.32);
+  hatTip.rotation.x = -0.68;
+  hatTip.rotation.z = -0.18;
+  hatTip.castShadow = true;
+  group.add(hatTip);
+
+  const hatStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), trimMat);
+  hatStar.position.set(0.14, 3.66, -0.6);
   group.add(hatStar);
 
-  // Articulated right arm & glowing magic staff
-  const staffPivot = new THREE.Group();
-  staffPivot.position.set(0.58, 1.38, 0.18);
+  // Left articulated casting arm + sleeve + hand
+  const leftArmPivot = new THREE.Group();
+  leftArmPivot.position.set(-0.56, 1.56, 0.12);
+  const leftSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.2, 0.64, 10), robeMat);
+  leftSleeve.position.set(0, -0.2, 0.22);
+  leftSleeve.rotation.x = Math.PI * 0.34;
+  const leftHand = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), skinMat);
+  leftHand.position.set(0, -0.36, 0.48);
+  leftArmPivot.add(leftSleeve, leftHand);
+  group.add(leftArmPivot);
 
-  const woodMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.68 });
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 2.2, 8), woodMat);
-  shaft.position.set(0, 0.22, 0.28);
-  shaft.rotation.x = 0.25;
+  // Right articulated arm gripping ornate twisted staff + glowing crystal orb + orbiting ring
+  const staffPivot = new THREE.Group();
+  staffPivot.position.set(0.62, 1.56, 0.14);
+
+  const rightSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.2, 0.6, 10), robeMat);
+  rightSleeve.position.set(-0.04, -0.16, 0.2);
+  rightSleeve.rotation.x = Math.PI * 0.32;
+  const rightHand = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), skinMat);
+  rightHand.position.set(0, -0.26, 0.44);
+  staffPivot.add(rightSleeve, rightHand);
+
+  const woodMat = new THREE.MeshStandardMaterial({ color: '#6b4226', roughness: 0.72 });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, 2.38, 8), woodMat);
+  shaft.position.set(0, 0.3, 0.46);
+  shaft.rotation.x = 0.2;
+  shaft.castShadow = true;
   staffPivot.add(shaft);
 
-  const orbMat = new THREE.MeshStandardMaterial({
-    color: opts.orbColor,
-    emissive: opts.orbColor,
-    emissiveIntensity: 1.15,
-    roughness: 0.1,
-    metalness: 0.1,
-  });
-  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 12), orbMat);
-  orb.position.set(0, 1.32, 0.56);
+  // Golden prong cradle around the orb
+  const cradle = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.045, 6, 12, Math.PI * 1.3), trimMat);
+  cradle.position.set(0, 1.48, 0.69);
+  cradle.rotation.x = -0.3;
+  cradle.rotation.z = Math.PI * 0.85;
+  staffPivot.add(cradle);
+
+  const orb = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.23, 1),
+    new THREE.MeshStandardMaterial({
+      color: opts.orbColor,
+      emissive: opts.orbColor,
+      emissiveIntensity: 1.25,
+      roughness: 0.08,
+      metalness: 0.12,
+    }),
+  );
+  orb.position.set(0, 1.56, 0.72);
   staffPivot.add(orb);
+
+  const orbRing = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.025, 6, 20), trimMat);
+  orbRing.position.copy(orb.position);
+  orbRing.rotation.x = Math.PI * 0.36;
+  staffPivot.add(orbRing);
 
   const orbHalo = new THREE.Sprite(
     new THREE.SpriteMaterial({
       map: createGlowTexture(),
       color: opts.orbColor,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     }),
   );
-  orbHalo.scale.set(1.3, 1.3, 1);
+  orbHalo.scale.set(1.45, 1.45, 1);
   orbHalo.position.copy(orb.position);
   staffPivot.add(orbHalo);
 
   group.add(staffPivot);
 
-  return { group, staffPivot, bodyMesh, orbMat };
+  return { group, staffPivot, leftArmPivot, orbRing };
 }
 
 export class MagicDuelScene {
@@ -257,8 +513,9 @@ export class MagicDuelScene {
 
   private readonly playerWizard: ReturnType<typeof buildWizardMesh>;
   private readonly enemyWizard: ReturnType<typeof buildWizardMesh>;
-  private readonly playerBasePos = new THREE.Vector3(0, 0, 5.1);
-  private readonly enemyBasePos = new THREE.Vector3(0, 0, -5.0);
+  // Positioned clearly inside the visible upper/middle playfield above the mobile bottom deck!
+  private readonly playerBaseZ = 2.15;
+  private readonly enemyBaseZ = -5.1;
 
   private readonly challengeCanvas: HTMLCanvasElement;
   private readonly challengeTex: THREE.CanvasTexture;
@@ -272,9 +529,24 @@ export class MagicDuelScene {
   private readonly glowTex = createGlowTexture();
 
   private projectiles: SpellProjectile[] = [];
+  private dodgeFireballs: DodgeFireball[] = [];
   private particles: BurstParticle[] = [];
   private rings: ShockRing[] = [];
   private floats: FloatingDmg[] = [];
+
+  // Player dodge state
+  private playerLane = 1; // 0 = left (-2.7), 1 = center (0), 2 = right (+2.7)
+  private playerX = 0;
+  private playerTilt = 0;
+
+  // 5s fireball dodge phase state
+  private dodgeActive = false;
+  private dodgeElapsed = 0;
+  private dodgeDuration = 5.0;
+  private dodgeNextVolley = 0.2;
+  private dodgeVolleysSent = 0;
+  private dodgeOnHit: (() => void) | null = null;
+  private dodgeOnComplete: (() => void) | null = null;
 
   private time = 0;
   private runePulse = 0;
@@ -297,28 +569,28 @@ export class MagicDuelScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.18;
 
+    // Enchanted twilight emerald forest atmosphere!
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#0c0e1f');
-    this.scene.fog = new THREE.FogExp2('#0c0e1f', 0.022);
+    this.scene.background = new THREE.Color('#0f2419');
+    this.scene.fog = new THREE.FogExp2('#0f2419', 0.025);
 
-    // Almost top-down view with a slight dramatic tilt!
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 90);
-    this.camera.position.set(0, 14.5, 11.4);
-    this.camera.lookAt(0, 0.4, -0.3);
+    this.camera = new THREE.PerspectiveCamera(46, 1, 0.5, 95);
+    this.camera.position.set(0, 12.8, 10.6);
+    this.camera.lookAt(0, 0.8, -1.2);
 
-    // Rich nocturnal arena lighting
-    const hemi = new THREE.HemisphereLight('#a5b4fc', '#1e1b4b', 0.72);
+    // Rich moonlit forest lighting
+    const hemi = new THREE.HemisphereLight('#a7f3d0', '#132a1c', 0.9);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight('#fef3c7', 1.45);
-    key.position.set(6, 16, 8);
+    const key = new THREE.DirectionalLight('#fef3c7', 1.55);
+    key.position.set(6, 16, 9);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     key.shadow.camera.near = 2;
     key.shadow.camera.far = 36;
-    const d = 10;
+    const d = 12;
     key.shadow.camera.left = -d;
     key.shadow.camera.right = d;
     key.shadow.camera.top = d;
@@ -326,86 +598,126 @@ export class MagicDuelScene {
     this.scene.add(key);
 
     const rimTop = new THREE.PointLight('#fb7185', 2.4, 18);
-    rimTop.position.set(0, 4.2, -5.5);
+    rimTop.position.set(0, 4.2, -5.2);
     this.scene.add(rimTop);
 
-    const rimBot = new THREE.PointLight('#38bdf8', 2.2, 18);
-    rimBot.position.set(0, 4.0, 5.5);
+    const rimBot = new THREE.PointLight('#38bdf8', 2.6, 18);
+    rimBot.position.set(0, 4.2, 3.2);
     this.scene.add(rimBot);
 
-    // Outer arcane dark floor
-    const voidFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(60, 60),
-      new THREE.MeshStandardMaterial({ color: '#0f1328', roughness: 0.92 }),
+    // Wide forest mossy floor
+    const forestFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(72, 72),
+      new THREE.MeshStandardMaterial({ color: '#132a1c', roughness: 0.95 }),
     );
-    voidFloor.rotation.x = -Math.PI / 2;
-    voidFloor.position.y = -0.38;
-    voidFloor.receiveShadow = true;
-    this.scene.add(voidFloor);
+    forestFloor.rotation.x = -Math.PI / 2;
+    forestFloor.position.y = -0.05;
+    forestFloor.receiveShadow = true;
+    this.scene.add(forestFloor);
 
-    // Carved circular dueling arena dais
-    const arenaTex = createFloorStoneTexture();
-    const dais = new THREE.Mesh(
-      new THREE.CylinderGeometry(7.8, 8.4, 0.38, 40),
-      new THREE.MeshStandardMaterial({ map: arenaTex, roughness: 0.74, metalness: 0.12 }),
+    // Sun-dappled mossy stone clearing
+    const clearingTex = createForestClearingTexture();
+    const clearing = new THREE.Mesh(
+      new THREE.CircleGeometry(9.5, 42),
+      new THREE.MeshStandardMaterial({ map: clearingTex, roughness: 0.88, metalness: 0.04 }),
     );
-    dais.position.y = -0.19;
-    dais.receiveShadow = true;
-    this.scene.add(dais);
+    clearing.rotation.x = -Math.PI / 2;
+    clearing.position.set(0, 0.0, -1.2);
+    clearing.receiveShadow = true;
+    this.scene.add(clearing);
 
-    const daisRim = new THREE.Mesh(
-      new THREE.TorusGeometry(7.82, 0.18, 10, 48),
-      new THREE.MeshStandardMaterial({
-        color: '#6366f1',
-        emissive: '#4338ca',
-        emissiveIntensity: 0.38,
-        roughness: 0.3,
-        metalness: 0.55,
-      }),
-    );
-    daisRim.rotation.x = Math.PI / 2;
-    daisRim.position.y = 0.02;
-    this.scene.add(daisRim);
-
-    // Rotating GLSL arcane rune circle in the center of the arena
+    // Rotating GLSL arcane rune circle centered between the wizards
     this.runeMat = createRuneCircleShaderMaterial();
-    const runePlane = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 9.6), this.runeMat);
+    const runePlane = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 8.6), this.runeMat);
     runePlane.rotation.x = -Math.PI / 2;
-    runePlane.position.y = 0.03;
+    runePlane.position.set(0, 0.03, -1.45);
     this.scene.add(runePlane);
 
-    // 4 stone braziers with flickering GLSL flames around the arena rim
-    const brazierPositions = [
-      [-5.9, -4.1],
-      [5.9, -4.1],
-      [-5.9, 4.1],
-      [5.9, 4.1],
+    // Surrounding enchanted forest: pine trees, leafy oaks, mossy boulders, glowing mushrooms!
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2 + 0.12;
+      // Keep direct camera sightline clear at front (south, a around PI/2)
+      const isFrontSightline = Math.sin(a) > 0.62 && Math.abs(Math.cos(a)) < 0.6;
+      if (isFrontSightline) continue;
+      const dist = 8.4 + (i % 3) * 1.65;
+      const tx = Math.cos(a) * dist;
+      const tz = Math.sin(a) * dist - 1.6;
+      const sc = 0.88 + (i % 4) * 0.18;
+      const tree = i % 3 === 0 ? buildLeafyTree(sc, i) : buildPineTree(sc, i);
+      tree.position.set(tx, 0, tz);
+      this.scene.add(tree);
+    }
+
+    // Back-row deeper forest silhouette trees
+    for (let i = 0; i < 12; i++) {
+      const tx = -13 + i * 2.4;
+      const tz = -11.5 - (i % 2) * 2.2;
+      const tree = i % 2 === 0 ? buildPineTree(1.35, i + 7) : buildLeafyTree(1.25, i + 11);
+      tree.position.set(tx, 0, tz);
+      this.scene.add(tree);
+    }
+
+    // Mossy boulders & glowing mushrooms bordering the clearing
+    const rockMat = new THREE.MeshStandardMaterial({ color: '#4b5563', roughness: 0.88 });
+    const rockCoords: Array<[number, number, number]> = [
+      [-6.3, -3.5, 0.72],
+      [6.4, -3.2, 0.68],
+      [-5.9, 1.4, 0.62],
+      [6.0, 1.6, 0.7],
+      [-4.2, -7.2, 0.82],
+      [4.5, -7.0, 0.76],
     ];
-    const stoneMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.85 });
+    for (const [rx, rz, rs] of rockCoords) {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 0), rockMat);
+      rock.scale.set(1.25, 0.72, 1.0);
+      rock.position.set(rx, rs * 0.35, rz);
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      this.scene.add(rock);
+    }
+
+    const mushColors = ['#38bdf8', '#f472b6', '#fde047'];
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + 0.35;
+      if (Math.sin(a) > 0.55) continue;
+      const r = 6.2 + (i % 2) * 1.1;
+      const mush = buildMushroom(mushColors[i % mushColors.length], 0.85 + (i % 3) * 0.2);
+      mush.position.set(Math.cos(a) * r, 0, Math.sin(a) * r - 1.5);
+      this.scene.add(mush);
+    }
+
+    // 4 forest stone braziers with animated GLSL flames
+    const brazierPositions = [
+      [-5.4, -4.6],
+      [5.4, -4.6],
+      [-5.4, 1.8],
+      [5.4, 1.8],
+    ];
+    const stoneMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.85 });
     const coalMat = new THREE.MeshStandardMaterial({
       color: '#7c2d12',
       emissive: '#ea580c',
-      emissiveIntensity: 0.8,
+      emissiveIntensity: 0.85,
     });
     brazierPositions.forEach(([bx, bz], i) => {
-      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.56, 1.3, 8), stoneMat);
-      stand.position.set(bx, 0.65, bz);
+      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.52, 1.25, 8), stoneMat);
+      stand.position.set(bx, 0.62, bz);
       stand.castShadow = true;
       this.scene.add(stand);
 
-      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.36, 0.36, 10), stoneMat);
-      bowl.position.set(bx, 1.42, bz);
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.34, 0.34, 10), stoneMat);
+      bowl.position.set(bx, 1.38, bz);
       this.scene.add(bowl);
 
-      const coals = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.1, 10), coalMat);
-      coals.position.set(bx, 1.56, bz);
+      const coals = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.1, 10), coalMat);
+      coals.position.set(bx, 1.52, bz);
       this.scene.add(coals);
 
       const tMat = createTorchFlameShaderMaterial();
       tMat.uniforms.uSeed.value = i * 1.7;
       this.torchMats.push(tMat);
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.25, 10, 1, true), tMat);
-      flame.position.set(bx, 2.15, bz);
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.18, 10, 1, true), tMat);
+      flame.position.set(bx, 2.08, bz);
       this.scene.add(flame);
 
       const glow = new THREE.Sprite(
@@ -413,73 +725,76 @@ export class MagicDuelScene {
           map: this.glowTex,
           color: '#fb923c',
           transparent: true,
-          opacity: 0.52,
+          opacity: 0.5,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         }),
       );
-      glow.scale.set(2.4, 2.4, 1);
-      glow.position.set(bx, 2.05, bz);
+      glow.scale.set(2.3, 2.3, 1);
+      glow.position.set(bx, 2.0, bz);
       this.scene.add(glow);
     });
 
     // Opposing Crimson/Violet Wizard (TOP)
     this.enemyWizard = buildWizardMesh({
       robeColor: '#9f1239',
+      cloakColor: '#4c1d95',
       trimColor: '#fb7185',
-      hatColor: '#4c1d95',
+      hatColor: '#581c87',
       orbColor: '#ff2d55',
       skinColor: '#fde68a',
-      beardColor: '#e2e8f0',
+      beardColor: '#f1f5f9',
     });
-    this.enemyWizard.group.position.copy(this.enemyBasePos);
-    this.enemyWizard.group.rotation.y = 0; // faces +Z (toward player!)
+    this.enemyWizard.group.position.set(0, 0, this.enemyBaseZ);
+    this.enemyWizard.group.rotation.y = 0; // faces +Z toward player
     this.scene.add(this.enemyWizard.group);
 
-    // Player Royal Blue/Gold Wizard (BOTTOM)
+    // Player Royal Blue/Gold Wizard (BOTTOM — clearly visible above the UI deck!)
     this.playerWizard = buildWizardMesh({
       robeColor: '#1d4ed8',
+      cloakColor: '#0f766e',
       trimColor: '#facc15',
       hatColor: '#1e3a8a',
       orbColor: '#38bdf8',
       skinColor: '#fde68a',
+      scarfColor: '#f59e0b',
     });
-    this.playerWizard.group.position.copy(this.playerBasePos);
-    this.playerWizard.group.rotation.y = Math.PI; // faces -Z (toward enemy!)
+    this.playerWizard.group.position.set(0, 0, this.playerBaseZ);
+    this.playerWizard.group.rotation.y = Math.PI; // faces -Z toward rival
     this.scene.add(this.playerWizard.group);
 
-    // Glowing fiery floating math challenge text in the center of the arena
+    // Glowing fiery floating math challenge text hovering between both wizards
     this.challengeCanvas = document.createElement('canvas');
     this.challengeCanvas.width = 768;
     this.challengeCanvas.height = 256;
     this.challengeTex = new THREE.CanvasTexture(this.challengeCanvas);
     this.challengeTex.colorSpace = THREE.SRGBColorSpace;
     this.challengeMat = createFieryTextShaderMaterial(this.challengeTex);
-    this.challengeMesh = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 2.4), this.challengeMat);
-    this.challengeMesh.position.set(0, 2.55, -0.35);
-    this.challengeMesh.rotation.x = -0.68; // tilted gently toward camera
+    this.challengeMesh = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 2.25), this.challengeMat);
+    this.challengeMesh.position.set(0, 2.45, -1.65);
+    this.challengeMesh.rotation.x = -0.62;
     this.scene.add(this.challengeMesh);
 
-    // Ambient floating fireflies / arcane embers
-    const emberCount = 56;
+    // Enchanted forest fireflies (warm gold & emerald glow)
+    const emberCount = 62;
     const positions = new Float32Array(emberCount * 3);
     this.emberPhases = new Float32Array(emberCount);
     for (let i = 0; i < emberCount; i++) {
       const a = Math.random() * Math.PI * 2;
-      const r = 1.5 + Math.random() * 7.2;
+      const r = 1.6 + Math.random() * 8.2;
       positions[i * 3] = Math.cos(a) * r;
-      positions[i * 3 + 1] = 0.5 + Math.random() * 4.5;
-      positions[i * 3 + 2] = Math.sin(a) * r * 0.85;
+      positions[i * 3 + 1] = 0.6 + Math.random() * 4.8;
+      positions[i * 3 + 2] = Math.sin(a) * r * 0.85 - 1.5;
       this.emberPhases[i] = Math.random() * Math.PI * 2;
     }
     const emberGeo = new THREE.BufferGeometry();
     emberGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const emberMat = new THREE.PointsMaterial({
-      color: '#fde047',
-      size: 0.24,
+      color: '#d9f99d',
+      size: 0.22,
       map: this.glowTex,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.84,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -499,21 +814,21 @@ export class MagicDuelScene {
     const aspect = w / h;
     this.camera.aspect = aspect;
 
-    // Adapt camera smoothly for portrait phones so both wizards and fiery equation fit comfortably!
+    // Frame BOTH wizards cleanly in the upper 62% of the viewport so the bottom wand/choices UI never hides your wizard!
     if (aspect < 0.85) {
       this.camera.fov = 52;
-      this.camera.position.set(0, 15.8, 12.2);
-      this.camera.lookAt(0, 0.1, -0.1);
-      this.challengeMesh.scale.setScalar(0.84);
+      this.camera.position.set(0, 14.2, 11.4);
+      this.camera.lookAt(0, 0.2, 1.0);
+      this.challengeMesh.scale.setScalar(0.8);
     } else if (aspect < 1.15) {
-      this.camera.fov = 46;
-      this.camera.position.set(0, 15.0, 11.4);
-      this.camera.lookAt(0, 0.2, -0.2);
-      this.challengeMesh.scale.setScalar(0.95);
+      this.camera.fov = 48;
+      this.camera.position.set(0, 13.4, 10.8);
+      this.camera.lookAt(0, 0.4, 0.6);
+      this.challengeMesh.scale.setScalar(0.92);
     } else {
-      this.camera.fov = 40;
-      this.camera.position.set(0, 14.0, 11.0);
-      this.camera.lookAt(0, 0.3, -0.35);
+      this.camera.fov = 44;
+      this.camera.position.set(0, 12.2, 10.2);
+      this.camera.lookAt(0, 0.6, 0.3);
       this.challengeMesh.scale.setScalar(1.0);
     }
     this.camera.updateProjectionMatrix();
@@ -527,12 +842,11 @@ export class MagicDuelScene {
     ctx.textBaseline = 'middle';
     ctx.font = '700 128px "Fredoka", "Nunito", Arial, sans-serif';
 
-    // Outer fiery glow layers
     ctx.save();
     ctx.shadowColor = '#ff4500';
     ctx.shadowBlur = 34;
     ctx.lineWidth = 18;
-    ctx.strokeStyle = 'rgba(234, 88, 12, 0.85)';
+    ctx.strokeStyle = 'rgba(234, 88, 12, 0.88)';
     ctx.strokeText(text, 384, 130);
     ctx.restore();
 
@@ -544,7 +858,6 @@ export class MagicDuelScene {
     ctx.strokeText(text, 384, 130);
     ctx.restore();
 
-    // Hot white-gold inner gradient fill
     const grad = ctx.createLinearGradient(0, 56, 0, 198);
     grad.addColorStop(0, '#fffbeb');
     grad.addColorStop(0.45, '#fde047');
@@ -559,47 +872,142 @@ export class MagicDuelScene {
 
   setDuelMode(mode: 'duel' | 'victory' | 'defeat'): void {
     this.mode = mode;
+    if (mode !== 'duel') {
+      this.stopDodgePhase();
+    }
     if (mode === 'victory') {
-      this.spawnExplosion(this.enemyBasePos.x, 1.8, this.enemyBasePos.z, '#facc15', '#38bdf8', 28);
-      this.spawnExplosion(this.enemyBasePos.x - 1.4, 2.2, this.enemyBasePos.z + 0.4, '#ec4899', '#fde047', 16);
-      this.spawnExplosion(this.enemyBasePos.x + 1.4, 2.2, this.enemyBasePos.z + 0.4, '#22c55e', '#38bdf8', 16);
+      this.spawnExplosion(0, 1.8, this.enemyBaseZ, '#facc15', '#38bdf8', 28);
+      this.spawnExplosion(-1.5, 2.2, this.enemyBaseZ + 0.4, '#ec4899', '#fde047', 16);
+      this.spawnExplosion(1.5, 2.2, this.enemyBaseZ + 0.4, '#22c55e', '#38bdf8', 16);
       this.shake(0.32, 0.28);
     } else if (mode === 'defeat') {
-      this.spawnExplosion(this.playerBasePos.x, 1.5, this.playerBasePos.z, '#ef4444', '#a855f7', 22);
+      this.spawnExplosion(this.playerX, 1.5, this.playerBaseZ, '#ef4444', '#a855f7', 22);
       this.shake(0.35, 0.3);
+    }
+  }
+
+  /** Step player wizard left (-1) or right (+1) across the 3 dodge lanes. */
+  dodgeStep(dir: -1 | 1): void {
+    const next = Math.max(0, Math.min(2, this.playerLane + dir));
+    if (next !== this.playerLane) {
+      this.playerLane = next;
+      this.playerTilt = -dir * 0.42;
+      this.spawnExplosion(this.playerX, 0.25, this.playerBaseZ, '#e2e8f0', '#38bdf8', 6);
+    }
+  }
+
+  /**
+   * Starts the 5-second fireball volley phase:
+   * the opposing wizard launches 2 fireballs every 1s (leaving 1 safe lane to dodge into!).
+   */
+  startDodgePhase(
+    duration: number,
+    onPlayerHit: () => void,
+    onComplete: () => void,
+  ): void {
+    this.stopDodgePhase();
+    this.dodgeActive = true;
+    this.dodgeElapsed = 0;
+    this.dodgeDuration = duration;
+    this.dodgeNextVolley = 0.15;
+    this.dodgeVolleysSent = 0;
+    this.dodgeOnHit = onPlayerHit;
+    this.dodgeOnComplete = onComplete;
+    this.challengeMesh.visible = false;
+  }
+
+  stopDodgePhase(): void {
+    this.dodgeActive = false;
+    this.dodgeOnHit = null;
+    this.dodgeOnComplete = null;
+    for (const fb of this.dodgeFireballs) {
+      this.fxGroup.remove(fb.group);
+      this.fxGroup.remove(fb.telegraph);
+      fb.shaderMat.dispose();
+      (fb.telegraph.material as THREE.Material).dispose();
+    }
+    this.dodgeFireballs = [];
+    this.challengeMesh.visible = true;
+  }
+
+  private spawnFireballVolley(): void {
+    this.enemyCastAnim = 0.42;
+    this.runePulse = 0.85;
+    // Always pick 1 guaranteed safe lane so the player can dodge every volley!
+    const safeLane = Math.floor(Math.random() * 3);
+    const lanes = [0, 1, 2].filter((l) => l !== safeLane);
+
+    for (const laneIdx of lanes) {
+      const lx = LANE_XS[laneIdx];
+      const group = new THREE.Group();
+      const shaderMat = createSpellBeamShaderMaterial('#fef08a', '#ff3b30');
+      const core = new THREE.Mesh(new THREE.SphereGeometry(0.56, 14, 12), shaderMat);
+      group.add(core);
+
+      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.05, 8), shaderMat);
+      tail.rotation.x = -Math.PI / 2;
+      tail.position.z = -0.62;
+      group.add(tail);
+
+      const halo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: this.glowTex,
+          color: '#fb923c',
+          transparent: true,
+          opacity: 0.88,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      halo.scale.set(2.1, 2.1, 1);
+      group.add(halo);
+
+      group.position.set(lx, 1.25, this.enemyBaseZ + 0.7);
+      this.fxGroup.add(group);
+
+      // Glowing red ground lane telegraph strip so kids clearly read where to dodge
+      const tele = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.15, this.playerBaseZ - this.enemyBaseZ + 0.8),
+        new THREE.MeshBasicMaterial({
+          color: '#ef4444',
+          transparent: true,
+          opacity: 0.28,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      tele.rotation.x = -Math.PI / 2;
+      tele.position.set(lx, 0.06, (this.enemyBaseZ + this.playerBaseZ) * 0.5);
+      this.fxGroup.add(tele);
+
+      this.dodgeFireballs.push({
+        group,
+        laneX: lx,
+        z: this.enemyBaseZ + 0.7,
+        speed: 8.6,
+        hitChecked: false,
+        shaderMat,
+        telegraph: tele,
+      });
     }
   }
 
   castPlayerSpell(onImpact?: () => void): void {
     this.playerCastAnim = 0.45;
     this.runePulse = 1.0;
-    const start = new THREE.Vector3(0.4, 2.4, 4.4);
-    const end = new THREE.Vector3(0, 1.9, -4.6);
-    this.spawnProjectile(start, end, '#ffffff', '#38bdf8', true, () => {
+    const start = new THREE.Vector3(this.playerX + 0.4, 2.3, this.playerBaseZ - 0.5);
+    const end = new THREE.Vector3(0, 1.9, this.enemyBaseZ + 0.4);
+    this.spawnProjectile(start, end, '#ffffff', '#38bdf8', () => {
       this.enemyHurtAnim = 0.55;
       this.spawnExplosion(end.x, end.y, end.z, '#38bdf8', '#facc15', 22);
-      this.spawnFloatingDmg(end.x, end.y + 1.35, end.z, '#fef08a');
+      this.spawnFloatingDmg(end.x, end.y + 1.4, end.z, '#fef08a');
       this.shake(0.28, 0.22);
       onImpact?.();
     });
   }
 
-  castEnemySpell(onImpact?: () => void): void {
-    this.enemyCastAnim = 0.45;
-    this.runePulse = 0.85;
-    const start = new THREE.Vector3(-0.3, 2.4, -4.3);
-    const end = new THREE.Vector3(0, 1.8, 4.6);
-    this.spawnProjectile(start, end, '#fda4af', '#a855f7', false, () => {
-      this.playerHurtAnim = 0.55;
-      this.spawnExplosion(end.x, end.y, end.z, '#ef4444', '#a855f7', 20);
-      this.spawnFloatingDmg(end.x, end.y + 1.35, end.z, '#fb7185');
-      this.shake(0.34, 0.24);
-      onImpact?.();
-    });
-  }
-
   triggerFizzle(): void {
-    this.spawnExplosion(0, 1.6, 3.6, '#94a3b8', '#64748b', 8);
+    this.spawnExplosion(this.playerX, 1.6, this.playerBaseZ - 0.6, '#94a3b8', '#64748b', 8);
   }
 
   private spawnProjectile(
@@ -607,7 +1015,6 @@ export class MagicDuelScene {
     end: THREE.Vector3,
     colorA: string,
     colorB: string,
-    fromPlayer: boolean,
     onImpact: () => void,
   ): void {
     const group = new THREE.Group();
@@ -636,8 +1043,7 @@ export class MagicDuelScene {
       start: start.clone(),
       end: end.clone(),
       progress: 0,
-      duration: 0.42,
-      fromPlayer,
+      duration: 0.4,
       shaderMat,
       onImpact,
     });
@@ -664,25 +1070,25 @@ export class MagicDuelScene {
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(x, 0.14, z);
     this.fxGroup.add(ring);
-    this.rings.push({ mesh: ring, life: 0, maxLife: 0.48, maxScale: 4.5 });
+    this.rings.push({ mesh: ring, life: 0, maxLife: 0.46, maxScale: 4.2 });
 
     const matA = new THREE.MeshBasicMaterial({ color: colorA });
     const matB = new THREE.MeshBasicMaterial({ color: colorB });
     for (let i = 0; i < count; i++) {
       const m = new THREE.Mesh(this.shardGeo, i % 2 === 0 ? matA : matB);
       m.position.set(x, y, z);
-      const s = 0.8 + Math.random() * 0.9;
+      const s = 0.75 + Math.random() * 0.85;
       m.scale.setScalar(s);
       this.fxGroup.add(m);
       const angle = Math.random() * Math.PI * 2;
-      const spd = 2.8 + Math.random() * 5.2;
+      const spd = 2.6 + Math.random() * 5.0;
       this.particles.push({
         mesh: m,
         vx: Math.cos(angle) * spd,
-        vy: 2.5 + Math.random() * 5.2,
+        vy: 2.2 + Math.random() * 4.8,
         vz: Math.sin(angle) * spd,
         life: 0,
-        maxLife: 0.55 + Math.random() * 0.35,
+        maxLife: 0.52 + Math.random() * 0.34,
         gravity: 11,
         baseScale: s,
       });
@@ -724,50 +1130,114 @@ export class MagicDuelScene {
       tm.uniforms.uTime.value = this.time;
     }
 
-    // Gentle hover on fiery math question
-    this.challengeMesh.position.y = 2.55 + Math.sin(this.time * 2.2) * 0.14;
+    this.challengeMesh.position.y = 2.45 + Math.sin(this.time * 2.2) * 0.14;
 
-    // Ambient embers rising gently
+    // Fireflies drifting gently in the forest
     const posAttr = this.embers.geometry.getAttribute('position') as THREE.BufferAttribute;
     for (let i = 0; i < posAttr.count; i++) {
-      let y = posAttr.getY(i) + cdt * (0.45 + (i % 5) * 0.08);
-      if (y > 5.4) y = 0.4;
-      const x = posAttr.getX(i) + Math.sin(this.time * 1.2 + this.emberPhases[i]) * cdt * 0.25;
+      let y = posAttr.getY(i) + cdt * (0.42 + (i % 5) * 0.07);
+      if (y > 5.4) y = 0.5;
+      const x = posAttr.getX(i) + Math.sin(this.time * 1.1 + this.emberPhases[i]) * cdt * 0.28;
       posAttr.setXY(i, x, y);
     }
     posAttr.needsUpdate = true;
 
-    // Wizard idle bob, cast raise, and hurt recoil
+    // Smoothly dash player wizard to target dodge lane
+    const targetX = LANE_XS[this.playerLane];
+    this.playerX += (targetX - this.playerX) * Math.min(1, cdt * 14);
+    this.playerTilt *= Math.pow(0.08, cdt);
+
+    // Update wizards idle/cast/recoil/orb ring rotation
     this.playerCastAnim = Math.max(0, this.playerCastAnim - cdt);
     this.enemyCastAnim = Math.max(0, this.enemyCastAnim - cdt);
     this.playerHurtAnim = Math.max(0, this.playerHurtAnim - cdt);
     this.enemyHurtAnim = Math.max(0, this.enemyHurtAnim - cdt);
 
-    const pBob = Math.sin(this.time * 2.8) * 0.08;
-    const eBob = Math.sin(this.time * 2.5 + 1.4) * 0.08;
+    this.playerWizard.orbRing.rotation.z = this.time * 2.6;
+    this.enemyWizard.orbRing.rotation.z = -this.time * 2.8;
+
+    const pBob = Math.sin(this.time * 2.8) * 0.07;
+    const eBob = Math.sin(this.time * 2.5 + 1.4) * 0.07;
     const pRecoilZ = this.playerHurtAnim > 0 ? Math.sin(this.playerHurtAnim * 18) * 0.35 : 0;
     const eRecoilZ = this.enemyHurtAnim > 0 ? -Math.sin(this.enemyHurtAnim * 18) * 0.35 : 0;
 
     this.playerWizard.group.position.set(
-      this.playerBasePos.x,
-      this.playerBasePos.y + pBob + (this.mode === 'victory' ? Math.abs(Math.sin(this.time * 6)) * 0.4 : 0),
-      this.playerBasePos.z + pRecoilZ,
+      this.playerX,
+      pBob + (this.mode === 'victory' ? Math.abs(Math.sin(this.time * 6)) * 0.42 : 0),
+      this.playerBaseZ + pRecoilZ,
     );
+    this.playerWizard.group.rotation.z = this.playerTilt;
     this.playerWizard.staffPivot.rotation.x =
-      -0.12 - (this.playerCastAnim > 0 ? Math.sin((this.playerCastAnim / 0.45) * Math.PI) * 0.9 : 0);
+      -0.1 - (this.playerCastAnim > 0 ? Math.sin((this.playerCastAnim / 0.45) * Math.PI) * 0.9 : 0);
+    this.playerWizard.leftArmPivot.rotation.x = -0.25 + Math.sin(this.time * 2.4) * 0.1;
     this.playerWizard.group.visible = this.mode !== 'defeat' || Math.floor(this.time * 6) % 2 === 0;
 
     this.enemyWizard.group.position.set(
-      this.enemyBasePos.x,
-      this.enemyBasePos.y + eBob,
-      this.enemyBasePos.z + eRecoilZ,
+      0,
+      eBob,
+      this.enemyBaseZ + eRecoilZ,
     );
     this.enemyWizard.staffPivot.rotation.x =
-      -0.12 - (this.enemyCastAnim > 0 ? Math.sin((this.enemyCastAnim / 0.45) * Math.PI) * 0.9 : 0);
+      -0.1 - (this.enemyCastAnim > 0 ? Math.sin((this.enemyCastAnim / 0.42) * Math.PI) * 0.95 : 0);
+    this.enemyWizard.leftArmPivot.rotation.x = -0.3 + Math.sin(this.time * 2.8) * 0.12;
     this.enemyWizard.group.scale.setScalar(this.mode === 'victory' ? 0.65 : 1.0);
     this.enemyWizard.group.rotation.z = this.mode === 'victory' ? 0.45 : 0;
 
-    // Update spell projectiles
+    // 5-second Fireball Dodge Phase!
+    if (this.dodgeActive) {
+      this.dodgeElapsed += cdt;
+      if (this.dodgeVolleysSent < 5 && this.dodgeElapsed >= this.dodgeNextVolley) {
+        this.spawnFireballVolley();
+        this.dodgeVolleysSent += 1;
+        this.dodgeNextVolley += 1.0;
+      }
+      if (
+        this.dodgeElapsed >= this.dodgeDuration &&
+        this.dodgeFireballs.length === 0
+      ) {
+        const done = this.dodgeOnComplete;
+        this.stopDodgePhase();
+        // Gently return player to center lane after surviving the barrage
+        this.playerLane = 1;
+        done?.();
+      }
+    }
+
+    // Advance dodge fireballs
+    for (let i = this.dodgeFireballs.length - 1; i >= 0; i--) {
+      const fb = this.dodgeFireballs[i];
+      fb.z += fb.speed * cdt;
+      fb.group.position.set(fb.laneX, 1.25 + Math.sin(this.time * 12 + fb.laneX) * 0.08, fb.z);
+      fb.shaderMat.uniforms.uTime.value = this.time;
+
+      if (!fb.hitChecked && Math.abs(fb.z - this.playerBaseZ) < 0.72) {
+        fb.hitChecked = true;
+        if (Math.abs(fb.laneX - this.playerX) < 1.15) {
+          // Direct hit!
+          this.playerHurtAnim = 0.55;
+          this.spawnExplosion(this.playerX, 1.4, this.playerBaseZ, '#ef4444', '#facc15', 18);
+          this.spawnFloatingDmg(this.playerX, 2.7, this.playerBaseZ, '#fb7185');
+          this.shake(0.32, 0.22);
+          this.fxGroup.remove(fb.group);
+          this.fxGroup.remove(fb.telegraph);
+          fb.shaderMat.dispose();
+          (fb.telegraph.material as THREE.Material).dispose();
+          this.dodgeFireballs.splice(i, 1);
+          this.dodgeOnHit?.();
+          continue;
+        }
+      }
+
+      if (fb.z > this.playerBaseZ + 2.8) {
+        this.fxGroup.remove(fb.group);
+        this.fxGroup.remove(fb.telegraph);
+        fb.shaderMat.dispose();
+        (fb.telegraph.material as THREE.Material).dispose();
+        this.dodgeFireballs.splice(i, 1);
+      }
+    }
+
+    // Update player spell projectiles
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.progress += cdt / p.duration;
@@ -781,10 +1251,10 @@ export class MagicDuelScene {
       }
       const t = p.progress;
       p.group.position.lerpVectors(p.start, p.end, t);
-      p.group.position.y += Math.sin(t * Math.PI) * 1.45;
+      p.group.position.y += Math.sin(t * Math.PI) * 1.35;
     }
 
-    // Update particles
+    // Update burst particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.life += cdt;
@@ -833,7 +1303,7 @@ export class MagicDuelScene {
       (f.sprite.material as THREE.SpriteMaterial).opacity = k < 0.65 ? 1 : (1 - k) / 0.35;
     }
 
-    // Subtle camera shake on spell impact
+    // Camera shake
     if (this.shakeTimer > 0) {
       this.shakeTimer = Math.max(0, this.shakeTimer - cdt);
       const mag = this.shakeIntensity * (this.shakeTimer / 0.25);

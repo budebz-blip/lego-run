@@ -5,6 +5,7 @@ import { generateMathChallenge, type MathChallenge } from './mathEngine';
 
 const MAX_HP = 5;
 const AUTO_SUBMIT_MS = 950;
+const DODGE_DURATION_S = 5.0;
 
 type AnswerMode = 'wand' | 'buttons';
 
@@ -28,6 +29,9 @@ let enemyHp = MAX_HP;
 let streak = 0;
 let challenge: MathChallenge = generateMathChallenge();
 let busy = false;
+let dodging = false;
+let dodgeTimeLeft = 0;
+let dodgeTickTimer: number | null = null;
 let gameOver = false;
 
 // Handwriting state
@@ -38,6 +42,13 @@ let sparkles: Sparkle[] = [];
 let autoSubmitStart: number | null = null;
 let padCanvas: HTMLCanvasElement | null = null;
 let padCtx: CanvasRenderingContext2D | null = null;
+
+function clearDodgeTick(): void {
+  if (dodgeTickTimer !== null) {
+    window.clearInterval(dodgeTickTimer);
+    dodgeTickTimer = null;
+  }
+}
 
 function renderHpOrbs(hp: number, kind: 'enemy' | 'player'): string {
   let html = '';
@@ -58,7 +69,7 @@ function resizePadCanvas(): void {
   if (!padCanvas) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = padCanvas.clientWidth || 320;
-  const h = padCanvas.clientHeight || 160;
+  const h = padCanvas.clientHeight || 136;
   padCanvas.width = Math.round(w * dpr);
   padCanvas.height = Math.round(h * dpr);
   padCtx = padCanvas.getContext('2d');
@@ -101,18 +112,16 @@ function drawWandPad(dt: number): void {
   const h = padCanvas.clientHeight;
   ctx.clearRect(0, 0, w, h);
 
-  // Subtle center crosshair guide
   ctx.save();
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
   ctx.lineWidth = 1.5;
   ctx.setLineDash([6, 6]);
   ctx.beginPath();
-  ctx.moveTo(w * 0.5, 14);
-  ctx.lineTo(w * 0.5, h - 14);
+  ctx.moveTo(w * 0.5, 12);
+  ctx.lineTo(w * 0.5, h - 12);
   ctx.stroke();
   ctx.restore();
 
-  // Glowing wand strokes
   const allStrokes = activeStroke ? [...strokes, activeStroke] : strokes;
   for (const s of allStrokes) {
     if (s.length < 2) continue;
@@ -120,19 +129,17 @@ function drawWandPad(dt: number): void {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Outer cyan/gold magic glow
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
-    ctx.lineWidth = 16;
+    ctx.lineWidth = 15;
     ctx.shadowColor = '#38bdf8';
-    ctx.shadowBlur = 14;
+    ctx.shadowBlur = 13;
     ctx.beginPath();
     ctx.moveTo(s[0].x, s[0].y);
     for (let i = 1; i < s.length; i++) ctx.lineTo(s[i].x, s[i].y);
     ctx.stroke();
 
-    // Inner bright golden wand core
     ctx.strokeStyle = '#fef08a';
-    ctx.lineWidth = 6.5;
+    ctx.lineWidth = 6;
     ctx.shadowColor = '#facc15';
     ctx.shadowBlur = 6;
     ctx.beginPath();
@@ -142,7 +149,6 @@ function drawWandPad(dt: number): void {
     ctx.restore();
   }
 
-  // Wand sparkle trail particles
   for (let i = sparkles.length - 1; i >= 0; i--) {
     const sp = sparkles[i];
     sp.life += dt;
@@ -157,14 +163,13 @@ function drawWandPad(dt: number): void {
     ctx.globalAlpha = k;
     ctx.fillStyle = sp.color;
     ctx.beginPath();
-    ctx.arc(sp.x, sp.y, 2.5 + k * 2.5, 0, Math.PI * 2);
+    ctx.arc(sp.x, sp.y, 2.2 + k * 2.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
 
-  // Auto-submit progress bar
   const bar = uiRoot.querySelector<HTMLElement>('#mc-auto-bar');
-  if (autoSubmitStart !== null && !busy && !gameOver) {
+  if (autoSubmitStart !== null && !busy && !dodging && !gameOver) {
     const elapsed = performance.now() - autoSubmitStart;
     const pct = Math.min(100, (elapsed / AUTO_SUBMIT_MS) * 100);
     if (bar) bar.style.width = `${pct}%`;
@@ -202,7 +207,7 @@ function bindPadEvents(): void {
   resizePadCanvas();
 
   padCanvas.addEventListener('pointerdown', (e) => {
-    if (busy || gameOver) return;
+    if (busy || dodging || gameOver) return;
     e.preventDefault();
     padCanvas?.setPointerCapture(e.pointerId);
     autoSubmitStart = null;
@@ -213,7 +218,7 @@ function bindPadEvents(): void {
   });
 
   padCanvas.addEventListener('pointermove', (e) => {
-    if (!activeStroke || busy || gameOver) return;
+    if (!activeStroke || busy || dodging || gameOver) return;
     e.preventDefault();
     const p = pointFromEvent(e);
     const last = activeStroke[activeStroke.length - 1];
@@ -231,7 +236,7 @@ function bindPadEvents(): void {
     activeStroke = null;
     const res = recognizeDigit(strokes);
     detectedDigit = res.confidence > 0.22 ? res.digit : null;
-    if (strokes.length > 0 && !busy && !gameOver) {
+    if (strokes.length > 0 && !busy && !dodging && !gameOver) {
       autoSubmitStart = performance.now();
     }
     updatePadUi();
@@ -242,7 +247,7 @@ function bindPadEvents(): void {
 }
 
 function submitWandAnswer(): void {
-  if (busy || gameOver) return;
+  if (busy || dodging || gameOver) return;
   const res = recognizeDigit(strokes);
   if (res.digit === null || res.confidence < 0.22) {
     scene.triggerFizzle();
@@ -255,8 +260,50 @@ function submitWandAnswer(): void {
   resolveAnswer(guessed);
 }
 
+function startDodge(): void {
+  dodging = true;
+  busy = true;
+  dodgeTimeLeft = Math.ceil(DODGE_DURATION_S);
+  clearDodgeTick();
+  dodgeTickTimer = window.setInterval(() => {
+    dodgeTimeLeft = Math.max(1, dodgeTimeLeft - 1);
+    const banner = uiRoot.querySelector('#mc-dodge-banner');
+    if (banner) banner.textContent = `🔥 Esquive ! ${dodgeTimeLeft}s`;
+  }, 1000);
+
+  renderUi();
+
+  scene.startDodgePhase(
+    DODGE_DURATION_S,
+    () => {
+      playerHp = Math.max(0, playerHp - 1);
+      const hpEl = uiRoot.querySelector('#mc-player-hp-orbs');
+      if (hpEl) hpEl.innerHTML = renderHpOrbs(playerHp, 'player');
+      if (playerHp <= 0) {
+        clearDodgeTick();
+        dodging = false;
+        busy = false;
+        gameOver = true;
+        scene.setDuelMode('defeat');
+        renderUi();
+      }
+    },
+    () => {
+      clearDodgeTick();
+      dodging = false;
+      busy = false;
+      if (playerHp > 0 && !gameOver) {
+        challenge = generateMathChallenge(challenge.text);
+        scene.setChallengeText(challenge.text);
+        renderUi();
+        setFeedback('Bien esquivé ! ✨', 'ok');
+      }
+    },
+  );
+}
+
 function resolveAnswer(guessed: number, btnEl?: HTMLButtonElement): void {
-  if (busy || gameOver) return;
+  if (busy || dodging || gameOver) return;
   busy = true;
   autoSubmitStart = null;
 
@@ -281,29 +328,20 @@ function resolveAnswer(guessed: number, btnEl?: HTMLButtonElement): void {
   } else {
     streak = 0;
     btnEl?.classList.add('wrong');
-    setFeedback(`Oups ! (${guessed})`, 'bad');
-    scene.castEnemySpell(() => {
-      playerHp = Math.max(0, playerHp - 1);
-      if (playerHp <= 0) {
-        gameOver = true;
-        busy = false;
-        scene.setDuelMode('defeat');
-        renderUi();
-        return;
-      }
-      challenge = generateMathChallenge(challenge.text);
-      scene.setChallengeText(challenge.text);
-      busy = false;
-      renderUi();
-    });
+    setFeedback(`Oups ! (${guessed}) Esquive les boules de feu !`, 'bad');
+    window.setTimeout(() => {
+      if (!gameOver) startDodge();
+    }, 350);
   }
 }
 
 function resetGame(): void {
+  clearDodgeTick();
   playerHp = MAX_HP;
   enemyHp = MAX_HP;
   streak = 0;
   busy = false;
+  dodging = false;
   gameOver = false;
   strokes = [];
   activeStroke = null;
@@ -328,6 +366,7 @@ function renderUi(): void {
         </div>
         <div class="mc-pad-actions">
           <button class="mc-action-btn clear" id="mc-clear" type="button">↺ Effacer</button>
+          <button class="mc-action-btn choices" id="mc-quick-choices" type="button">🔢 Choix</button>
           <button class="mc-action-btn cast" id="mc-cast" type="button">⚡ Lancer</button>
         </div>
       </div>`
@@ -340,6 +379,19 @@ function renderUi(): void {
           )
           .join('')}
       </div>`;
+
+  const dodgeOverlayHtml = dodging
+    ? `
+    <div class="mc-dodge-overlay" id="mc-dodge-overlay">
+      <button class="mc-dodge-zone left" id="mc-dodge-left" type="button" aria-label="Esquiver à gauche">
+        <span class="mc-dodge-arrow">⬅</span>
+      </button>
+      <button class="mc-dodge-zone right" id="mc-dodge-right" type="button" aria-label="Esquiver à droite">
+        <span class="mc-dodge-arrow">➡</span>
+      </button>
+    </div>
+    <div class="mc-dodge-banner" id="mc-dodge-banner">🔥 Esquive ! ${dodgeTimeLeft}s</div>`
+    : '';
 
   const modalHtml = gameOver
     ? `
@@ -370,8 +422,8 @@ function renderUi(): void {
         ${streak >= 2 ? `<div class="mc-streak">🔥 Série ×${streak}</div>` : ''}
       </div>
       <div class="mc-mode-toggle" role="group" aria-label="Mode de réponse">
-        <button class="mc-mode-btn${mode === 'wand' ? ' active' : ''}" id="mc-mode-wand" type="button">🪄</button>
-        <button class="mc-mode-btn${mode === 'buttons' ? ' active' : ''}" id="mc-mode-buttons" type="button">123</button>
+        <button class="mc-mode-btn${mode === 'wand' ? ' active' : ''}" id="mc-mode-wand" type="button">🪄 Baguette</button>
+        <button class="mc-mode-btn${mode === 'buttons' ? ' active' : ''}" id="mc-mode-buttons" type="button">🔢 Choix</button>
       </div>
     </div>
 
@@ -379,10 +431,13 @@ function renderUi(): void {
       <div class="mc-feedback" id="mc-feedback"></div>
       <div class="mc-hp-strip player" aria-label="Ta vie">
         <span class="mc-hp-label">Toi</span>
-        ${renderHpOrbs(playerHp, 'player')}
+        <span id="mc-player-hp-orbs" style="display:inline-flex;gap:5px;">${renderHpOrbs(playerHp, 'player')}</span>
       </div>
-      ${bottomHtml}
+      <div class="mc-answer-area${dodging ? ' is-dodging' : ''}">
+        ${bottomHtml}
+      </div>
     </div>
+    ${dodgeOverlayHtml}
     ${modalHtml}
   `;
 
@@ -398,8 +453,24 @@ function renderUi(): void {
     autoSubmitStart = null;
     renderUi();
   });
+  uiRoot.querySelector('#mc-quick-choices')?.addEventListener('click', () => {
+    mode = 'buttons';
+    autoSubmitStart = null;
+    renderUi();
+  });
 
-  if (mode === 'wand') {
+  if (dodging) {
+    uiRoot.querySelector('#mc-dodge-left')?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      scene.dodgeStep(-1);
+    });
+    uiRoot.querySelector('#mc-dodge-right')?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      scene.dodgeStep(1);
+    });
+  }
+
+  if (mode === 'wand' && !dodging) {
     bindPadEvents();
     uiRoot.querySelector('#mc-clear')?.addEventListener('click', clearStrokes);
     uiRoot.querySelector('#mc-cast')?.addEventListener('click', submitWandAnswer);
@@ -417,6 +488,15 @@ function renderUi(): void {
   uiRoot.querySelector('#mc-replay')?.addEventListener('click', resetGame);
 }
 
+window.addEventListener('keydown', (e) => {
+  if (!dodging) return;
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+    scene.dodgeStep(-1);
+  } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+    scene.dodgeStep(1);
+  }
+});
+
 window.addEventListener('resize', () => {
   scene.resize();
   resizePadCanvas();
@@ -430,7 +510,7 @@ function loop(now: number): void {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
   scene.update(dt);
-  if (mode === 'wand') {
+  if (mode === 'wand' && !dodging) {
     drawWandPad(dt);
   }
   requestAnimationFrame(loop);
