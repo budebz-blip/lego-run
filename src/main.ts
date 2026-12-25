@@ -124,16 +124,23 @@ function showTitle(): void {
   const mobileNeedsFs = isMobileViewport() && !isFullscreen();
   uiRoot.innerHTML = `
     <div class="title-screen">
-      <div class="title-card">
-        <h1 class="game-logo">Lego <span>go go go</span></h1>
-        <div class="title-actions" style="margin-top:12px;">
-          <button class="brick-btn green pulse title-play-btn" id="btn-play" aria-label="Play">
-            ${mobileNeedsFs ? '<span class="fs-icon">⛶</span><span>▶</span>' : '▶'}
+      <div class="title-card launcher-card">
+        <h1 class="game-logo">Choisis ton <span>jeu</span></h1>
+        <div class="launcher-grid">
+          <button class="brick-btn green pulse launcher-tile" id="btn-play" aria-label="Lego go go go">
+            <span class="launcher-icon">🧱</span>
+            <span class="launcher-title">Lego go go go</span>
+            <span class="launcher-sub">${mobileNeedsFs ? '⛶ ' : ''}Lecture</span>
           </button>
-          <div class="title-sub-actions">
-            <button class="brick-btn yellow" id="btn-studio" style="font-size:26px;padding:12px 24px;" aria-label="Studio">🎨</button>
-            <button class="brick-btn blue" id="btn-fs" style="font-size:24px;padding:12px 20px;" aria-label="Fullscreen">⛶</button>
-          </div>
+          <a class="brick-btn purple launcher-tile" id="btn-magicompte" href="./magicompte.html" aria-label="Magicompte">
+            <span class="launcher-icon">🧙‍♂️</span>
+            <span class="launcher-title">Magicompte</span>
+            <span class="launcher-sub">Duel de maths</span>
+          </a>
+        </div>
+        <div class="title-sub-actions" style="margin-top:8px;">
+          <button class="brick-btn yellow" id="btn-studio" style="font-size:24px;padding:10px 22px;" aria-label="Studio">🎨</button>
+          <button class="brick-btn blue" id="btn-fs" style="font-size:22px;padding:10px 18px;" aria-label="Fullscreen">⛶</button>
         </div>
       </div>
     </div>

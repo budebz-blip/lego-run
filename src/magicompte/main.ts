@@ -1,0 +1,438 @@
+import './magicompte.css';
+import { recognizeDigit, type Point2D, type Stroke } from './digitRecognizer';
+import { MagicDuelScene } from './MagicDuelScene';
+import { generateMathChallenge, type MathChallenge } from './mathEngine';
+
+const MAX_HP = 5;
+const AUTO_SUBMIT_MS = 950;
+
+type AnswerMode = 'wand' | 'buttons';
+
+interface Sparkle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+const canvas = document.querySelector<HTMLCanvasElement>('#mc-canvas')!;
+const uiRoot = document.querySelector<HTMLElement>('#mc-ui')!;
+const scene = new MagicDuelScene(canvas);
+
+let mode: AnswerMode = 'wand';
+let playerHp = MAX_HP;
+let enemyHp = MAX_HP;
+let streak = 0;
+let challenge: MathChallenge = generateMathChallenge();
+let busy = false;
+let gameOver = false;
+
+// Handwriting state
+let strokes: Stroke[] = [];
+let activeStroke: Stroke | null = null;
+let detectedDigit: number | null = null;
+let sparkles: Sparkle[] = [];
+let autoSubmitStart: number | null = null;
+let padCanvas: HTMLCanvasElement | null = null;
+let padCtx: CanvasRenderingContext2D | null = null;
+
+function renderHpOrbs(hp: number, kind: 'enemy' | 'player'): string {
+  let html = '';
+  for (let i = 0; i < MAX_HP; i++) {
+    html += `<span class="mc-hp-orb ${kind}${i >= hp ? ' lost' : ''}"></span>`;
+  }
+  return html;
+}
+
+function setFeedback(text: string, cls: '' | 'ok' | 'bad' | 'warn' = ''): void {
+  const el = uiRoot.querySelector('#mc-feedback');
+  if (!el) return;
+  el.textContent = text;
+  el.className = `mc-feedback${cls ? ' ' + cls : ''}`;
+}
+
+function resizePadCanvas(): void {
+  if (!padCanvas) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = padCanvas.clientWidth || 320;
+  const h = padCanvas.clientHeight || 160;
+  padCanvas.width = Math.round(w * dpr);
+  padCanvas.height = Math.round(h * dpr);
+  padCtx = padCanvas.getContext('2d');
+  if (padCtx) {
+    padCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+}
+
+function clearStrokes(): void {
+  strokes = [];
+  activeStroke = null;
+  detectedDigit = null;
+  autoSubmitStart = null;
+  updatePadUi();
+}
+
+function updatePadUi(): void {
+  const hint = uiRoot.querySelector('#mc-pad-hint');
+  const badge = uiRoot.querySelector('#mc-detect-badge');
+  const bar = uiRoot.querySelector<HTMLElement>('#mc-auto-bar');
+  const hasInk = strokes.length > 0 || (activeStroke && activeStroke.length > 0);
+  if (hint) hint.classList.toggle('hidden', Boolean(hasInk));
+  if (badge) {
+    if (detectedDigit !== null && hasInk) {
+      badge.textContent = String(detectedDigit);
+      (badge as HTMLElement).hidden = false;
+    } else {
+      (badge as HTMLElement).hidden = true;
+    }
+  }
+  if (bar && autoSubmitStart === null) {
+    bar.style.width = '0%';
+  }
+}
+
+function drawWandPad(dt: number): void {
+  if (!padCanvas || !padCtx) return;
+  const ctx = padCtx;
+  const w = padCanvas.clientWidth;
+  const h = padCanvas.clientHeight;
+  ctx.clearRect(0, 0, w, h);
+
+  // Subtle center crosshair guide
+  ctx.save();
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 6]);
+  ctx.beginPath();
+  ctx.moveTo(w * 0.5, 14);
+  ctx.lineTo(w * 0.5, h - 14);
+  ctx.stroke();
+  ctx.restore();
+
+  // Glowing wand strokes
+  const allStrokes = activeStroke ? [...strokes, activeStroke] : strokes;
+  for (const s of allStrokes) {
+    if (s.length < 2) continue;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Outer cyan/gold magic glow
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.lineWidth = 16;
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.moveTo(s[0].x, s[0].y);
+    for (let i = 1; i < s.length; i++) ctx.lineTo(s[i].x, s[i].y);
+    ctx.stroke();
+
+    // Inner bright golden wand core
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 6.5;
+    ctx.shadowColor = '#facc15';
+    ctx.shadowBlur = 6;
+    ctx.beginPath();
+    ctx.moveTo(s[0].x, s[0].y);
+    for (let i = 1; i < s.length; i++) ctx.lineTo(s[i].x, s[i].y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Wand sparkle trail particles
+  for (let i = sparkles.length - 1; i >= 0; i--) {
+    const sp = sparkles[i];
+    sp.life += dt;
+    if (sp.life >= sp.maxLife) {
+      sparkles.splice(i, 1);
+      continue;
+    }
+    sp.x += sp.vx * dt;
+    sp.y += sp.vy * dt;
+    const k = 1 - sp.life / sp.maxLife;
+    ctx.save();
+    ctx.globalAlpha = k;
+    ctx.fillStyle = sp.color;
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, 2.5 + k * 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Auto-submit progress bar
+  const bar = uiRoot.querySelector<HTMLElement>('#mc-auto-bar');
+  if (autoSubmitStart !== null && !busy && !gameOver) {
+    const elapsed = performance.now() - autoSubmitStart;
+    const pct = Math.min(100, (elapsed / AUTO_SUBMIT_MS) * 100);
+    if (bar) bar.style.width = `${pct}%`;
+    if (elapsed >= AUTO_SUBMIT_MS) {
+      autoSubmitStart = null;
+      if (bar) bar.style.width = '0%';
+      submitWandAnswer();
+    }
+  }
+}
+
+function spawnWandSparkles(x: number, y: number, count = 2): void {
+  const colors = ['#fef08a', '#38bdf8', '#ffffff', '#fb923c'];
+  for (let i = 0; i < count; i++) {
+    sparkles.push({
+      x,
+      y,
+      vx: (Math.random() - 0.5) * 48,
+      vy: -16 - Math.random() * 34,
+      life: 0,
+      maxLife: 0.35 + Math.random() * 0.28,
+      color: colors[Math.floor(Math.random() * colors.length)],
+    });
+  }
+}
+
+function pointFromEvent(e: PointerEvent): Point2D {
+  const rect = padCanvas!.getBoundingClientRect();
+  return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+}
+
+function bindPadEvents(): void {
+  padCanvas = uiRoot.querySelector<HTMLCanvasElement>('#mc-pad-canvas');
+  if (!padCanvas) return;
+  resizePadCanvas();
+
+  padCanvas.addEventListener('pointerdown', (e) => {
+    if (busy || gameOver) return;
+    e.preventDefault();
+    padCanvas?.setPointerCapture(e.pointerId);
+    autoSubmitStart = null;
+    const p = pointFromEvent(e);
+    activeStroke = [p];
+    spawnWandSparkles(p.x, p.y, 3);
+    updatePadUi();
+  });
+
+  padCanvas.addEventListener('pointermove', (e) => {
+    if (!activeStroke || busy || gameOver) return;
+    e.preventDefault();
+    const p = pointFromEvent(e);
+    const last = activeStroke[activeStroke.length - 1];
+    if (Math.hypot(p.x - last.x, p.y - last.y) >= 3) {
+      activeStroke.push(p);
+      spawnWandSparkles(p.x, p.y, 1);
+    }
+  });
+
+  const endStroke = (): void => {
+    if (!activeStroke) return;
+    if (activeStroke.length >= 2) {
+      strokes.push(activeStroke);
+    }
+    activeStroke = null;
+    const res = recognizeDigit(strokes);
+    detectedDigit = res.confidence > 0.22 ? res.digit : null;
+    if (strokes.length > 0 && !busy && !gameOver) {
+      autoSubmitStart = performance.now();
+    }
+    updatePadUi();
+  };
+
+  padCanvas.addEventListener('pointerup', endStroke);
+  padCanvas.addEventListener('pointercancel', endStroke);
+}
+
+function submitWandAnswer(): void {
+  if (busy || gameOver) return;
+  const res = recognizeDigit(strokes);
+  if (res.digit === null || res.confidence < 0.22) {
+    scene.triggerFizzle();
+    setFeedback('Écris le chiffre plus clairement ✨', 'warn');
+    clearStrokes();
+    return;
+  }
+  const guessed = res.digit;
+  clearStrokes();
+  resolveAnswer(guessed);
+}
+
+function resolveAnswer(guessed: number, btnEl?: HTMLButtonElement): void {
+  if (busy || gameOver) return;
+  busy = true;
+  autoSubmitStart = null;
+
+  if (guessed === challenge.answer) {
+    streak += 1;
+    btnEl?.classList.add('correct');
+    setFeedback(`✨ ${guessed} ! Sort réussi !`, 'ok');
+    scene.castPlayerSpell(() => {
+      enemyHp = Math.max(0, enemyHp - 1);
+      if (enemyHp <= 0) {
+        gameOver = true;
+        busy = false;
+        scene.setDuelMode('victory');
+        renderUi();
+        return;
+      }
+      challenge = generateMathChallenge(challenge.text);
+      scene.setChallengeText(challenge.text);
+      busy = false;
+      renderUi();
+    });
+  } else {
+    streak = 0;
+    btnEl?.classList.add('wrong');
+    setFeedback(`Oups ! (${guessed})`, 'bad');
+    scene.castEnemySpell(() => {
+      playerHp = Math.max(0, playerHp - 1);
+      if (playerHp <= 0) {
+        gameOver = true;
+        busy = false;
+        scene.setDuelMode('defeat');
+        renderUi();
+        return;
+      }
+      challenge = generateMathChallenge(challenge.text);
+      scene.setChallengeText(challenge.text);
+      busy = false;
+      renderUi();
+    });
+  }
+}
+
+function resetGame(): void {
+  playerHp = MAX_HP;
+  enemyHp = MAX_HP;
+  streak = 0;
+  busy = false;
+  gameOver = false;
+  strokes = [];
+  activeStroke = null;
+  detectedDigit = null;
+  autoSubmitStart = null;
+  challenge = generateMathChallenge();
+  scene.setDuelMode('duel');
+  scene.setChallengeText(challenge.text);
+  renderUi();
+}
+
+function renderUi(): void {
+  const bottomHtml =
+    mode === 'wand'
+      ? `
+      <div class="mc-pad-shell">
+        <div class="mc-pad-wrap">
+          <canvas id="mc-pad-canvas" class="mc-pad-canvas"></canvas>
+          <div class="mc-pad-hint" id="mc-pad-hint">🪄 Écris la réponse ici</div>
+          <div class="mc-detect-badge" id="mc-detect-badge" hidden></div>
+          <div class="mc-auto-bar" id="mc-auto-bar"></div>
+        </div>
+        <div class="mc-pad-actions">
+          <button class="mc-action-btn clear" id="mc-clear" type="button">↺ Effacer</button>
+          <button class="mc-action-btn cast" id="mc-cast" type="button">⚡ Lancer</button>
+        </div>
+      </div>`
+      : `
+      <div class="mc-choices-grid">
+        ${challenge.choices
+          .map(
+            (val) =>
+              `<button class="mc-choice-btn" type="button" data-val="${val}">${val}</button>`,
+          )
+          .join('')}
+      </div>`;
+
+  const modalHtml = gameOver
+    ? `
+    <div class="mc-modal-backdrop">
+      <div class="mc-modal-card">
+        <h2 class="mc-modal-title${playerHp <= 0 ? ' defeat' : ''}">
+          ${playerHp <= 0 ? 'Défaite…' : 'Victoire !'}
+        </h2>
+        <p class="mc-modal-sub">
+          ${playerHp <= 0 ? 'Le sorcier rival a gagné cette manche.' : 'Tu as vaincu le sorcier rival !'}
+        </p>
+        <div class="mc-modal-actions">
+          <a class="secondary" href="./">← Menu</a>
+          <button class="primary" id="mc-replay" type="button">Rejouer</button>
+        </div>
+      </div>
+    </div>`
+    : '';
+
+  uiRoot.innerHTML = `
+    <div class="mc-topbar">
+      <a class="mc-pill-btn" href="./" aria-label="Menu">← Menu</a>
+      <div class="mc-top-center">
+        <div class="mc-hp-strip enemy" aria-label="Vie du rival">
+          <span class="mc-hp-label">Rival</span>
+          ${renderHpOrbs(enemyHp, 'enemy')}
+        </div>
+        ${streak >= 2 ? `<div class="mc-streak">🔥 Série ×${streak}</div>` : ''}
+      </div>
+      <div class="mc-mode-toggle" role="group" aria-label="Mode de réponse">
+        <button class="mc-mode-btn${mode === 'wand' ? ' active' : ''}" id="mc-mode-wand" type="button">🪄</button>
+        <button class="mc-mode-btn${mode === 'buttons' ? ' active' : ''}" id="mc-mode-buttons" type="button">123</button>
+      </div>
+    </div>
+
+    <div class="mc-bottom">
+      <div class="mc-feedback" id="mc-feedback"></div>
+      <div class="mc-hp-strip player" aria-label="Ta vie">
+        <span class="mc-hp-label">Toi</span>
+        ${renderHpOrbs(playerHp, 'player')}
+      </div>
+      ${bottomHtml}
+    </div>
+    ${modalHtml}
+  `;
+
+  uiRoot.querySelector('#mc-mode-wand')?.addEventListener('click', () => {
+    if (mode === 'wand') return;
+    mode = 'wand';
+    clearStrokes();
+    renderUi();
+  });
+  uiRoot.querySelector('#mc-mode-buttons')?.addEventListener('click', () => {
+    if (mode === 'buttons') return;
+    mode = 'buttons';
+    autoSubmitStart = null;
+    renderUi();
+  });
+
+  if (mode === 'wand') {
+    bindPadEvents();
+    uiRoot.querySelector('#mc-clear')?.addEventListener('click', clearStrokes);
+    uiRoot.querySelector('#mc-cast')?.addEventListener('click', submitWandAnswer);
+  } else {
+    padCanvas = null;
+    padCtx = null;
+    uiRoot.querySelectorAll<HTMLButtonElement>('.mc-choice-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = Number(btn.dataset.val);
+        resolveAnswer(val, btn);
+      });
+    });
+  }
+
+  uiRoot.querySelector('#mc-replay')?.addEventListener('click', resetGame);
+}
+
+window.addEventListener('resize', () => {
+  scene.resize();
+  resizePadCanvas();
+});
+
+scene.setChallengeText(challenge.text);
+renderUi();
+
+let lastTime = performance.now();
+function loop(now: number): void {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  scene.update(dt);
+  if (mode === 'wand') {
+    drawWandPad(dt);
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);

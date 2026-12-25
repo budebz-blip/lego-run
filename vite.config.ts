@@ -20,6 +20,7 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, 'index.html'),
         dev: resolve(__dirname, 'dev.html'),
+        magicompte: resolve(__dirname, 'magicompte.html'),
       },
     },
   },
