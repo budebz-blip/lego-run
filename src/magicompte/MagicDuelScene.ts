@@ -54,6 +54,14 @@ interface ShockRing {
   maxScale: number;
 }
 
+interface FlashSprite {
+  sprite: THREE.Sprite;
+  life: number;
+  maxLife: number;
+  startScale: number;
+  endScale: number;
+}
+
 interface FloatingDmg {
   sprite: THREE.Sprite;
   life: number;
@@ -694,6 +702,7 @@ export class MagicDuelScene {
   private readonly emberPhases: Float32Array;
   private readonly fxGroup = new THREE.Group();
   private readonly shardGeo = new THREE.OctahedronGeometry(0.16, 0);
+  private readonly explosionRingGeo = new THREE.RingGeometry(0.45, 0.72, 28);
   private readonly glowTex = createGlowTexture();
 
   private projectiles: SpellProjectile[] = [];
@@ -702,6 +711,7 @@ export class MagicDuelScene {
   private nextMonsterId = 1;
   private particles: BurstParticle[] = [];
   private rings: ShockRing[] = [];
+  private flashes: FlashSprite[] = [];
   private floats: FloatingDmg[] = [];
 
   // Gradual free horizontal movement state (no discrete lanes!)
@@ -1143,10 +1153,13 @@ export class MagicDuelScene {
     this.walkActive = true;
     this.walkElapsed = 0;
     this.walkDuration = duration;
-    this.walkNextMonster = 0.65;
+    this.walkNextMonster = 0.45;
     this.walkOnHit = onPlayerHit;
     this.walkOnComplete = onComplete;
     this.challengeMesh.visible = false;
+    // Start the forest swarm immediately with 2 approaching monsters!
+    this.spawnForestMonster();
+    this.spawnForestMonster();
   }
 
   stopForestWalkPhase(): void {
@@ -1189,7 +1202,7 @@ export class MagicDuelScene {
   /** Cast a flashy curved spell that auto-targets the closest alive monster and live-tracks it so it never misses. */
   tapCastSpell(clientX: number, clientY: number): void {
     if (!this.walkActive || this.spellCooldown > 0) return;
-    this.spellCooldown = 0.16;
+    this.spellCooldown = 0.09;
 
     // Always auto-target the closest alive monster to the player wizard!
     let targetMonster: ForestMonster | null = null;
@@ -1253,9 +1266,10 @@ export class MagicDuelScene {
     if (!m.alive) return;
     m.alive = false;
     this.fxGroup.remove(m.group);
-    const colA = m.variant === 0 ? '#4ade80' : m.variant === 1 ? '#c084fc' : '#f87171';
-    this.spawnExplosion(m.x, 1.0, m.z, colA, '#fde047', 20);
-    this.shake(0.2, 0.14);
+    const colA = m.variant === 0 ? '#4ade80' : m.variant === 1 ? '#e879f9' : '#fb7185';
+    const colB = m.variant === 0 ? '#fde047' : m.variant === 1 ? '#38bdf8' : '#fbbf24';
+    this.spawnFlashyExplosion(m.x, 1.05, m.z, colA, colB);
+    this.shake(0.3, 0.18);
   }
 
   private spawnHomingFireball(): void {
@@ -1475,6 +1489,136 @@ export class MagicDuelScene {
     });
   }
 
+  private getCachedBasicMat(color: string): THREE.MeshBasicMaterial {
+    let mat = this.trailMatCache.get(color);
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({ color });
+      this.trailMatCache.set(color, mat);
+    }
+    return mat;
+  }
+
+  private spawnFlash(
+    x: number,
+    y: number,
+    z: number,
+    color: string,
+    startScale: number,
+    endScale: number,
+    maxLife: number,
+  ): void {
+    const sprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.glowTex,
+        color,
+        transparent: true,
+        opacity: 1,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    sprite.position.set(x, y, z);
+    sprite.scale.set(startScale, startScale, 1);
+    this.fxGroup.add(sprite);
+    this.flashes.push({ sprite, life: 0, maxLife, startScale, endScale });
+  }
+
+  private spawnShockRing(
+    x: number,
+    y: number,
+    z: number,
+    color: string,
+    maxScale: number,
+    maxLife: number,
+    rotX = -Math.PI / 2,
+    rotY = 0,
+  ): void {
+    const ringMat = new THREE.MeshBasicMaterial({
+      color,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(this.explosionRingGeo, ringMat);
+    ring.rotation.x = rotX;
+    ring.rotation.y = rotY;
+    ring.position.set(x, y, z);
+    this.fxGroup.add(ring);
+    this.rings.push({ mesh: ring, life: 0, maxLife, maxScale });
+  }
+
+  private spawnFlashyExplosion(
+    x: number,
+    y: number,
+    z: number,
+    colorA: string,
+    colorB: string,
+  ): void {
+    // 1. Bright additive flash bloom core + warm outer corona
+    this.spawnFlash(x, y + 0.1, z, '#ffffff', 1.4, 7.6, 0.28);
+    this.spawnFlash(x, y + 0.15, z, colorB, 2.0, 9.2, 0.42);
+    this.spawnFlash(x, y + 0.2, z, colorA, 1.5, 6.4, 0.5);
+
+    // 2. Triple shockwave rings (wide ground ring, fast gold inner ring, angled 3D burst ring)
+    this.spawnShockRing(x, 0.15, z, colorA, 6.8, 0.48);
+    this.spawnShockRing(x, 0.22, z, '#fde047', 4.6, 0.34);
+    this.spawnShockRing(x, y, z, '#ffffff', 4.8, 0.36, -0.35, Math.random() * Math.PI);
+
+    // 3. Dramatic shard burst (cached materials for smooth mobile FPS)
+    const matA = this.getCachedBasicMat(colorA);
+    const matB = this.getCachedBasicMat(colorB);
+    const matW = this.getCachedBasicMat('#ffffff');
+    const shardCount = 30;
+    for (let i = 0; i < shardCount; i++) {
+      const mat = i % 5 === 0 ? matW : i % 2 === 0 ? matA : matB;
+      const m = new THREE.Mesh(this.shardGeo, mat);
+      m.position.set(x, y, z);
+      const s = 0.85 + Math.random() * 1.15;
+      m.scale.setScalar(s);
+      this.fxGroup.add(m);
+      const angle = (i / shardCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
+      const spd = 3.8 + Math.random() * 6.8;
+      this.particles.push({
+        mesh: m,
+        vx: Math.cos(angle) * spd,
+        vy: 3.0 + Math.random() * 6.4,
+        vz: Math.sin(angle) * spd,
+        life: 0,
+        maxLife: 0.58 + Math.random() * 0.38,
+        gravity: 11.5,
+        baseScale: s,
+      });
+    }
+
+    // 4. Shimmering rising arcane sparks
+    for (let i = 0; i < 16; i++) {
+      const col = i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? '#fde047' : colorB;
+      const m = new THREE.Mesh(this.shardGeo, this.getCachedBasicMat(col));
+      m.position.set(
+        x + (Math.random() - 0.5) * 1.2,
+        y + (Math.random() - 0.5) * 0.8,
+        z + (Math.random() - 0.5) * 1.2,
+      );
+      const s = 0.45 + Math.random() * 0.55;
+      m.scale.setScalar(s);
+      this.fxGroup.add(m);
+      const angle = Math.random() * Math.PI * 2;
+      const spd = 1.4 + Math.random() * 3.4;
+      this.particles.push({
+        mesh: m,
+        vx: Math.cos(angle) * spd,
+        vy: 3.6 + Math.random() * 4.5,
+        vz: Math.sin(angle) * spd,
+        life: 0,
+        maxLife: 0.65 + Math.random() * 0.4,
+        gravity: -1.5,
+        baseScale: s,
+      });
+    }
+  }
+
   private spawnExplosion(
     x: number,
     y: number,
@@ -1483,23 +1627,11 @@ export class MagicDuelScene {
     colorB: string,
     count: number,
   ): void {
-    const ringGeo = new THREE.RingGeometry(0.45, 0.72, 28);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: colorA,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(x, 0.14, z);
-    this.fxGroup.add(ring);
-    this.rings.push({ mesh: ring, life: 0, maxLife: 0.46, maxScale: 4.2 });
+    this.spawnShockRing(x, 0.14, z, colorA, 4.2, 0.46);
+    this.spawnFlash(x, y, z, colorB, 1.2, 4.5, 0.25);
 
-    const matA = new THREE.MeshBasicMaterial({ color: colorA });
-    const matB = new THREE.MeshBasicMaterial({ color: colorB });
+    const matA = this.getCachedBasicMat(colorA);
+    const matB = this.getCachedBasicMat(colorB);
     for (let i = 0; i < count; i++) {
       const m = new THREE.Mesh(this.shardGeo, i % 2 === 0 ? matA : matB);
       m.position.set(x, y, z);
@@ -1681,9 +1813,14 @@ export class MagicDuelScene {
     // 10-second Forest Walk & Monster Zap Phase!
     if (this.walkActive) {
       this.walkElapsed += cdt;
-      if (this.walkElapsed < this.walkDuration - 1.4 && this.walkElapsed >= this.walkNextMonster) {
-        this.spawnForestMonster();
-        this.walkNextMonster += 1.35 + Math.random() * 0.4;
+      if (this.walkElapsed < this.walkDuration - 0.8 && this.walkElapsed >= this.walkNextMonster) {
+        if (this.monsters.length < 18) {
+          const burst = Math.random() < 0.45 ? 2 : 1;
+          for (let b = 0; b < burst && this.monsters.length < 18; b++) {
+            this.spawnForestMonster();
+          }
+        }
+        this.walkNextMonster += 0.45 + Math.random() * 0.23;
       }
       if (this.walkElapsed >= this.walkDuration) {
         const done = this.walkOnComplete;
@@ -1899,6 +2036,23 @@ export class MagicDuelScene {
       const k = r.life / r.maxLife;
       r.mesh.scale.setScalar(0.5 + k * r.maxScale);
       (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - k) * 0.9;
+    }
+
+    // Update expanding explosion flash blooms
+    for (let i = this.flashes.length - 1; i >= 0; i--) {
+      const f = this.flashes[i];
+      f.life += cdt;
+      if (f.life >= f.maxLife) {
+        this.fxGroup.remove(f.sprite);
+        (f.sprite.material as THREE.Material).dispose();
+        this.flashes.splice(i, 1);
+        continue;
+      }
+      const k = f.life / f.maxLife;
+      const eased = 1 - (1 - k) * (1 - k);
+      const s = THREE.MathUtils.lerp(f.startScale, f.endScale, eased);
+      f.sprite.scale.set(s, s, 1);
+      (f.sprite.material as THREE.SpriteMaterial).opacity = (1 - k) * (1 - k * 0.4);
     }
 
     // Update floating -1 damage badges
