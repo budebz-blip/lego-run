@@ -20,6 +20,7 @@ interface SpellProjectile {
   ring: THREE.Mesh;
   ring2: THREE.Mesh;
   trailTimer: number;
+  targetMonster?: ForestMonster | null;
   onImpact: () => void;
 }
 
@@ -1185,28 +1186,17 @@ export class MagicDuelScene {
     });
   }
 
-  /** Cast a flashy curved spell toward the tapped screen coordinate (auto-locking nearby monsters). */
+  /** Cast a flashy curved spell that auto-targets the closest alive monster and live-tracks it so it never misses. */
   tapCastSpell(clientX: number, clientY: number): void {
     if (!this.walkActive || this.spellCooldown > 0) return;
     this.spellCooldown = 0.16;
 
-    const rect = this.canvas.getBoundingClientRect();
-    const ndc = new THREE.Vector2(
-      ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
-      -(((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1),
-    );
-    this.raycaster.setFromCamera(ndc, this.camera);
-    const hitPoint = new THREE.Vector3();
-    if (!this.raycaster.ray.intersectPlane(this.tapPlane, hitPoint)) {
-      hitPoint.set(0, 1.0, -4.0);
-    }
-
-    // Generous magnetic auto-aim toward the closest monster near the tap!
+    // Always auto-target the closest alive monster to the player wizard!
     let targetMonster: ForestMonster | null = null;
-    let bestDist = 3.6;
+    let bestDist = Infinity;
     for (const m of this.monsters) {
       if (!m.alive) continue;
-      const d = Math.hypot(m.x - hitPoint.x, m.z - hitPoint.z);
+      const d = Math.hypot(m.x - this.playerX, m.z - this.playerBaseZ);
       if (d < bestDist) {
         bestDist = d;
         targetMonster = m;
@@ -1214,29 +1204,49 @@ export class MagicDuelScene {
     }
 
     const start = new THREE.Vector3(this.playerX + 0.35, 2.25, this.playerBaseZ - 0.5);
-    const end = targetMonster
-      ? new THREE.Vector3(targetMonster.x, 1.0, targetMonster.z)
-      : new THREE.Vector3(
-          THREE.MathUtils.clamp(hitPoint.x, -9.5, 9.5),
-          1.0,
-          THREE.MathUtils.clamp(hitPoint.z, -15.5, this.playerBaseZ - 1.2),
-        );
+    let end: THREE.Vector3;
+    if (targetMonster) {
+      end = new THREE.Vector3(targetMonster.x, 1.0, targetMonster.z);
+    } else {
+      const rect = this.canvas.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+        -(((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1),
+      );
+      this.raycaster.setFromCamera(ndc, this.camera);
+      const hitPoint = new THREE.Vector3();
+      if (!this.raycaster.ray.intersectPlane(this.tapPlane, hitPoint)) {
+        hitPoint.set(0, 1.0, -4.0);
+      }
+      end = new THREE.Vector3(
+        THREE.MathUtils.clamp(hitPoint.x, -9.5, 9.5),
+        1.0,
+        THREE.MathUtils.clamp(hitPoint.z, -15.5, this.playerBaseZ - 1.2),
+      );
+    }
 
     this.playerCastAnim = 0.36;
     this.runePulse = 0.65;
-    this.spawnCurvedSpell(start, end, '#ffffff', '#38bdf8', () => {
-      if (targetMonster && targetMonster.alive) {
-        this.destroyMonster(targetMonster);
-      } else {
-        // Check splash radius in case a monster crawled into the blast
-        for (const m of this.monsters) {
-          if (m.alive && Math.hypot(m.x - end.x, m.z - end.z) < 2.2) {
-            this.destroyMonster(m);
+    this.spawnCurvedSpell(
+      start,
+      end,
+      '#ffffff',
+      '#38bdf8',
+      () => {
+        if (targetMonster && targetMonster.alive) {
+          this.destroyMonster(targetMonster);
+        } else {
+          // Check splash radius in case a monster crawled into the blast
+          for (const m of this.monsters) {
+            if (m.alive && Math.hypot(m.x - end.x, m.z - end.z) < 2.2) {
+              this.destroyMonster(m);
+            }
           }
+          this.spawnExplosion(end.x, 0.9, end.z, '#38bdf8', '#fde047', 12);
         }
-        this.spawnExplosion(end.x, 0.9, end.z, '#38bdf8', '#fde047', 12);
-      }
-    });
+      },
+      targetMonster,
+    );
   }
 
   private destroyMonster(m: ForestMonster): void {
@@ -1347,6 +1357,7 @@ export class MagicDuelScene {
     colorA: string,
     colorB: string,
     onImpact: () => void,
+    targetMonster?: ForestMonster | null,
   ): void {
     const group = new THREE.Group();
     const shaderMat = createSpellBeamShaderMaterial(colorA, colorB);
@@ -1427,6 +1438,7 @@ export class MagicDuelScene {
       ring,
       ring2,
       trailTimer: 0,
+      targetMonster,
       onImpact,
     });
   }
@@ -1813,6 +1825,9 @@ export class MagicDuelScene {
 
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
+      if (p.targetMonster && p.targetMonster.alive) {
+        p.end.set(p.targetMonster.x, 1.0, p.targetMonster.z);
+      }
       p.progress += cdt / p.duration;
       p.shaderMat.uniforms.uTime.value = this.time;
       if (p.progress >= 1) {
