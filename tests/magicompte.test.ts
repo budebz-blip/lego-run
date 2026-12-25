@@ -108,4 +108,98 @@ describe('magicompte digitRecognizer', () => {
       ]).digit,
     ).toBe(10);
   });
+
+  it('recognizes reversed strokes and kid-style 4, 5, 6, 7, 8, and 9', () => {
+    // Reversed "0" starting from the bottom
+    expect(
+      recognizeDigit([
+        [...circleStroke(120, 80, 34, 46)].reverse(),
+      ]).digit,
+    ).toBe(0);
+
+    // Two-stroke open "4"
+    expect(
+      recognizeDigit([
+        [
+          { x: 80, y: 24 },
+          { x: 80, y: 80 },
+          { x: 145, y: 80 },
+        ],
+        [
+          { x: 130, y: 24 },
+          { x: 130, y: 124 },
+        ],
+      ]).digit,
+    ).toBe(4);
+
+    // Two-stroke "5" (down+belly first, top bar second)
+    expect(
+      recognizeDigit([
+        [
+          { x: 84, y: 24 },
+          { x: 82, y: 66 },
+          { x: 122, y: 64 },
+          { x: 146, y: 84 },
+          { x: 134, y: 112 },
+          { x: 100, y: 120 },
+          { x: 78, y: 106 },
+        ],
+        [
+          { x: 84, y: 24 },
+          { x: 144, y: 24 },
+        ],
+      ]).digit,
+    ).toBe(5);
+
+    // Single-stroke "6"
+    expect(
+      recognizeDigit([
+        [
+          { x: 132, y: 20 },
+          { x: 102, y: 38 },
+          { x: 82, y: 72 },
+          { x: 86, y: 104 },
+          { x: 116, y: 120 },
+          { x: 142, y: 102 },
+          { x: 138, y: 74 },
+          { x: 110, y: 66 },
+          { x: 84, y: 84 },
+        ],
+      ]).digit,
+    ).toBe(6);
+
+    // French crossed "7"
+    expect(
+      recognizeDigit([
+        [
+          { x: 76, y: 24 },
+          { x: 144, y: 24 },
+          { x: 102, y: 120 },
+        ],
+        [
+          { x: 92, y: 70 },
+          { x: 138, y: 70 },
+        ],
+      ]).digit,
+    ).toBe(7);
+
+    // Kid-style "8" drawn as two stacked circles
+    expect(
+      recognizeDigit([
+        circleStroke(112, 48, 22, 20),
+        circleStroke(112, 94, 28, 24),
+      ]).digit,
+    ).toBe(8);
+
+    // Two-stroke "9" (loop + vertical stem)
+    expect(
+      recognizeDigit([
+        circleStroke(106, 48, 26, 22),
+        [
+          { x: 132, y: 28 },
+          { x: 132, y: 122 },
+        ],
+      ]).digit,
+    ).toBe(9);
+  });
 });
