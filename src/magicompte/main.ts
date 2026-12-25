@@ -4,7 +4,7 @@ import { MagicDuelScene } from './MagicDuelScene';
 import { generateMathChallenge, type MathChallenge } from './mathEngine';
 
 const MAX_HP = 5;
-const AUTO_SUBMIT_MS = 950;
+const AUTO_SUBMIT_MS = 1900;
 const DODGE_DURATION_S = 5.0;
 const WALK_DURATION_S = 10.0;
 
