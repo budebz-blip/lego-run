@@ -1267,13 +1267,13 @@ export class MagicDuelScene {
 
     // Glowing fiery floating math challenge text hovering prominently between both distant wizards
     this.challengeCanvas = document.createElement('canvas');
-    this.challengeCanvas.width = 768;
-    this.challengeCanvas.height = 256;
+    this.challengeCanvas.width = 1024;
+    this.challengeCanvas.height = 384;
     this.challengeTex = new THREE.CanvasTexture(this.challengeCanvas);
     this.challengeTex.colorSpace = THREE.SRGBColorSpace;
     this.challengeMat = createFieryTextShaderMaterial(this.challengeTex);
-    this.challengeMesh = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 3.1), this.challengeMat);
-    this.challengeMesh.position.set(0, 3.2, -2.4);
+    this.challengeMesh = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 3.5), this.challengeMat);
+    this.challengeMesh.position.set(0, 4.2, -2.4);
     this.challengeMesh.rotation.x = -0.62;
     this.scene.add(this.challengeMesh);
 
@@ -1364,52 +1364,57 @@ export class MagicDuelScene {
       this.camera.fov = 54;
       this.camera.position.set(0, 23.8, 19.6);
       this.camera.lookAt(0, 0.2, 0.6);
-      this.challengeMesh.scale.setScalar(0.84);
+      this.challengeMesh.scale.setScalar(2.05);
     } else if (aspect < 1.15) {
       this.camera.fov = 50;
       this.camera.position.set(0, 22.0, 18.4);
       this.camera.lookAt(0, 0.4, 0.1);
-      this.challengeMesh.scale.setScalar(0.95);
+      this.challengeMesh.scale.setScalar(2.55);
     } else {
       this.camera.fov = 46;
       this.camera.position.set(0, 20.4, 17.0);
       this.camera.lookAt(0, 0.6, -0.5);
-      this.challengeMesh.scale.setScalar(1.04);
+      this.challengeMesh.scale.setScalar(2.9);
     }
     this.camera.updateProjectionMatrix();
   }
 
   setChallengeText(text: string): void {
     const ctx = this.challengeCanvas.getContext('2d')!;
-    ctx.clearRect(0, 0, this.challengeCanvas.width, this.challengeCanvas.height);
+    const cw = this.challengeCanvas.width;
+    const ch = this.challengeCanvas.height;
+    const cx = cw * 0.5;
+    const cy = ch * 0.52;
+    ctx.clearRect(0, 0, cw, ch);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '700 128px "Fredoka", "Nunito", Arial, sans-serif';
+    ctx.font = '700 205px "Fredoka", "Nunito", Arial, sans-serif';
+    const maxW = cw - 64;
 
     ctx.save();
     ctx.shadowColor = '#ff4500';
-    ctx.shadowBlur = 34;
-    ctx.lineWidth = 18;
-    ctx.strokeStyle = 'rgba(234, 88, 12, 0.88)';
-    ctx.strokeText(text, 384, 130);
+    ctx.shadowBlur = 42;
+    ctx.lineWidth = 28;
+    ctx.strokeStyle = 'rgba(234, 88, 12, 0.9)';
+    ctx.strokeText(text, cx, cy, maxW);
     ctx.restore();
 
     ctx.save();
     ctx.shadowColor = '#facc15';
-    ctx.shadowBlur = 16;
-    ctx.lineWidth = 10;
+    ctx.shadowBlur = 20;
+    ctx.lineWidth = 15;
     ctx.strokeStyle = '#7c2d12';
-    ctx.strokeText(text, 384, 130);
+    ctx.strokeText(text, cx, cy, maxW);
     ctx.restore();
 
-    const grad = ctx.createLinearGradient(0, 56, 0, 198);
+    const grad = ctx.createLinearGradient(0, ch * 0.18, 0, ch * 0.82);
     grad.addColorStop(0, '#fffbeb');
     grad.addColorStop(0.45, '#fde047');
     grad.addColorStop(0.85, '#fb923c');
     grad.addColorStop(1, '#ef4444');
     ctx.fillStyle = grad;
-    ctx.fillText(text, 384, 130);
+    ctx.fillText(text, cx, cy, maxW);
 
     this.challengeTex.needsUpdate = true;
     this.textBoost = 1.0;
@@ -2154,7 +2159,7 @@ export class MagicDuelScene {
       tm.uniforms.uTime.value = this.time;
     }
 
-    this.challengeMesh.position.y = 3.2 + Math.sin(this.time * 2.2) * 0.16;
+    this.challengeMesh.position.y = 4.2 + Math.sin(this.time * 2.2) * 0.16;
 
     // Fireflies drifting gently in the forest
     const posAttr = this.embers.geometry.getAttribute('position') as THREE.BufferAttribute;
