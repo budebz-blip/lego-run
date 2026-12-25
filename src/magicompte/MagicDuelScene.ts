@@ -1179,12 +1179,36 @@ export class MagicDuelScene {
   private spawnForestMonster(): void {
     const variant = (Math.floor(Math.random() * 3) as 0 | 1 | 2);
     const group = buildForestMonster(variant);
-    // Crawl out from either the top forest edge or slightly from the left/right edges!
+    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const hit = new THREE.Vector3();
+
+    // Always spawn outside the actual camera viewport (works on both narrow phones & wide desktops!)
     const fromSide = Math.random() < 0.35;
-    const x = fromSide
-      ? (Math.random() < 0.5 ? -1 : 1) * (6.2 + Math.random() * 1.4)
-      : (Math.random() - 0.5) * 9.0;
-    const z = fromSide ? -6.5 - Math.random() * 3.5 : -13.5 - Math.random() * 1.5;
+    let x: number;
+    let z: number;
+    if (fromSide) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const ndcY = 0.2 + Math.random() * 0.72; // ahead of the player wizard
+      this.raycaster.setFromCamera(new THREE.Vector2(side * 1.18, ndcY), this.camera);
+      if (this.raycaster.ray.intersectPlane(groundPlane, hit)) {
+        x = hit.x + side * (2.0 + Math.random() * 2.5);
+        z = THREE.MathUtils.clamp(hit.z, -24, this.playerBaseZ - 3.5);
+      } else {
+        x = side * (16 + Math.random() * 3);
+        z = -10 - Math.random() * 8;
+      }
+    } else {
+      const ndcX = (Math.random() - 0.5) * 1.65;
+      this.raycaster.setFromCamera(new THREE.Vector2(ndcX, 1.18), this.camera);
+      if (this.raycaster.ray.intersectPlane(groundPlane, hit)) {
+        x = THREE.MathUtils.clamp(hit.x, -18, 18);
+        z = Math.min(-21, hit.z - 2.2 - Math.random() * 3.0);
+      } else {
+        x = (Math.random() - 0.5) * 14.0;
+        z = -24 - Math.random() * 4.0;
+      }
+    }
+
     group.position.set(x, 0, z);
     this.fxGroup.add(group);
     this.monsters.push({
@@ -1204,11 +1228,14 @@ export class MagicDuelScene {
     if (!this.walkActive || this.spellCooldown > 0) return;
     this.spellCooldown = 0.09;
 
-    // Always auto-target the closest alive monster to the player wizard!
+    // Always auto-target the closest visible on-screen alive monster to the player wizard!
     let targetMonster: ForestMonster | null = null;
     let bestDist = Infinity;
+    const proj = new THREE.Vector3();
     for (const m of this.monsters) {
       if (!m.alive) continue;
+      proj.set(m.x, 1.0, m.z).project(this.camera);
+      if (Math.abs(proj.x) > 1.04 || Math.abs(proj.y) > 1.04) continue;
       const d = Math.hypot(m.x - this.playerX, m.z - this.playerBaseZ);
       if (d < bestDist) {
         bestDist = d;
