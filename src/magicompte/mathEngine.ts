@@ -51,8 +51,14 @@ export function generateMathChallenge(
   prevText?: string,
   rng: () => number = Math.random,
 ): MathChallenge {
+  const op: MathOp = prevText?.includes(' + ')
+    ? '-'
+    : prevText?.includes(' - ')
+      ? '+'
+      : rng() < 0.5
+        ? '+'
+        : '-';
   for (let attempt = 0; attempt < 24; attempt++) {
-    const op: MathOp = rng() < 0.55 ? '+' : '-';
     let a = 0;
     let b = 0;
     let answer = 0;

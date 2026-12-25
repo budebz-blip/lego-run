@@ -382,14 +382,7 @@ function renderUi(): void {
 
   const dodgeOverlayHtml = dodging
     ? `
-    <div class="mc-dodge-overlay" id="mc-dodge-overlay">
-      <button class="mc-dodge-zone left" id="mc-dodge-left" type="button" aria-label="Esquiver à gauche">
-        <span class="mc-dodge-arrow">⬅</span>
-      </button>
-      <button class="mc-dodge-zone right" id="mc-dodge-right" type="button" aria-label="Esquiver à droite">
-        <span class="mc-dodge-arrow">➡</span>
-      </button>
-    </div>
+    <div class="mc-dodge-overlay" id="mc-dodge-overlay" aria-label="Touche à gauche ou à droite pour esquiver"></div>
     <div class="mc-dodge-banner" id="mc-dodge-banner">🔥 Esquive ! ${dodgeTimeLeft}s</div>`
     : '';
 
@@ -460,27 +453,28 @@ function renderUi(): void {
   });
 
   if (dodging) {
-    const leftBtn = uiRoot.querySelector<HTMLButtonElement>('#mc-dodge-left');
-    const rightBtn = uiRoot.querySelector<HTMLButtonElement>('#mc-dodge-right');
-    const setDir = (dir: -1 | 0 | 1): void => scene.setMoveInput(dir);
-    leftBtn?.addEventListener('pointerdown', (e) => {
+    const surface = uiRoot.querySelector<HTMLElement>('#mc-dodge-overlay');
+    let activePointerId: number | null = null;
+    const applyPointerSide = (clientX: number): void => {
+      scene.setMoveInput(clientX < window.innerWidth * 0.5 ? -1 : 1);
+    };
+    surface?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      leftBtn.setPointerCapture(e.pointerId);
-      setDir(-1);
+      activePointerId = e.pointerId;
+      surface.setPointerCapture(e.pointerId);
+      applyPointerSide(e.clientX);
     });
-    const stopMove = (): void => setDir(0);
-    leftBtn?.addEventListener('pointerup', stopMove);
-    leftBtn?.addEventListener('pointercancel', stopMove);
-    leftBtn?.addEventListener('pointerleave', stopMove);
-
-    rightBtn?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      rightBtn.setPointerCapture(e.pointerId);
-      setDir(1);
+    surface?.addEventListener('pointermove', (e) => {
+      if (activePointerId !== e.pointerId) return;
+      applyPointerSide(e.clientX);
     });
-    rightBtn?.addEventListener('pointerup', stopMove);
-    rightBtn?.addEventListener('pointercancel', stopMove);
-    rightBtn?.addEventListener('pointerleave', stopMove);
+    const endPointer = (e: PointerEvent): void => {
+      if (activePointerId !== e.pointerId) return;
+      activePointerId = null;
+      scene.setMoveInput(0);
+    };
+    surface?.addEventListener('pointerup', endPointer);
+    surface?.addEventListener('pointercancel', endPointer);
   }
 
   if (mode === 'wand' && !dodging) {

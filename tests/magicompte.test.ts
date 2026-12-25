@@ -14,13 +14,17 @@ function circleStroke(cx: number, cy: number, rx: number, ry: number): Stroke {
 describe('magicompte mathEngine', () => {
   it('generates only additions/subtractions with answers strictly in 0..10 and 4 unique choices', () => {
     let prev: string | undefined;
+    let addCount = 0;
+    let subCount = 0;
     for (let i = 0; i < 200; i++) {
       const ch = generateMathChallenge(prev);
       expect(ch.answer).toBeGreaterThanOrEqual(0);
       expect(ch.answer).toBeLessThanOrEqual(10);
       if (ch.op === '+') {
+        addCount++;
         expect(ch.a + ch.b).toBe(ch.answer);
       } else {
+        subCount++;
         expect(ch.a - ch.b).toBe(ch.answer);
       }
       expect(ch.choices).toHaveLength(4);
@@ -35,6 +39,8 @@ describe('magicompte mathEngine', () => {
       }
       prev = ch.text;
     }
+    expect(addCount).toBe(100);
+    expect(subCount).toBe(100);
   });
 });
 

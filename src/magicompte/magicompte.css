@@ -422,54 +422,14 @@ body.mc-body {
   box-shadow: 0 5px 0 #881337;
 }
 
-/* 5-second Fireball Dodge overlay (left & right tap zones!) */
+/* 5-second Fireball Dodge full-screen touch surface (left half / right half, no buttons!) */
 .mc-dodge-overlay {
   position: fixed;
   inset: 0;
   z-index: 15;
-  display: flex;
+  touch-action: none;
   pointer-events: auto;
-}
-
-.mc-dodge-zone {
-  flex: 1;
-  border: none;
-  background: transparent;
   cursor: pointer;
-  touch-action: manipulation;
-  display: flex;
-  align-items: flex-end;
-  padding: 0 22px calc(var(--safe-bottom) + 28px);
-}
-
-.mc-dodge-zone.left {
-  justify-content: flex-start;
-}
-
-.mc-dodge-zone.right {
-  justify-content: flex-end;
-}
-
-.mc-dodge-arrow {
-  width: 62px;
-  height: 62px;
-  border-radius: 50%;
-  background: rgba(15, 23, 42, 0.68);
-  backdrop-filter: blur(8px);
-  border: 2px solid rgba(253, 224, 71, 0.72);
-  color: #fef08a;
-  font-size: 28px;
-  font-weight: 900;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
-  transition: transform 0.1s ease, background 0.1s ease;
-}
-
-.mc-dodge-zone:active .mc-dodge-arrow {
-  transform: scale(0.88);
-  background: rgba(250, 204, 21, 0.35);
 }
 
 .mc-dodge-banner {
