@@ -194,6 +194,268 @@ function createMinusOneTexture(color: string, label = '-1'): THREE.CanvasTexture
   return t;
 }
 
+export interface BiomeTheme {
+  id: string;
+  name: string;
+  emoji: string;
+  bg: string;
+  fogDensity: number;
+  hemiSky: string;
+  hemiGround: string;
+  floorTint: string;
+  outerFloor: string;
+  clearingTint: string;
+  foliage: [string, string, string];
+  trunk: string;
+  rock: string;
+  stone: string;
+  coal: string;
+  coalEmissive: string;
+  torchGlow: string;
+  mush: [string, string, string];
+  ember: string;
+  rimTop: string;
+  rimBot: string;
+}
+
+export const BIOME_THEMES: BiomeTheme[] = [
+  {
+    id: 'forest',
+    name: 'Forêt Enchantée',
+    emoji: '🌲',
+    bg: '#0f2419',
+    fogDensity: 0.013,
+    hemiSky: '#a7f3d0',
+    hemiGround: '#132a1c',
+    floorTint: '#ffffff',
+    outerFloor: '#132a1c',
+    clearingTint: '#ffffff',
+    foliage: ['#154731', '#1b5e3f', '#2d6a4f'],
+    trunk: '#4a2e1b',
+    rock: '#4b5563',
+    stone: '#475569',
+    coal: '#7c2d12',
+    coalEmissive: '#ea580c',
+    torchGlow: '#fb923c',
+    mush: ['#38bdf8', '#f472b6', '#fde047'],
+    ember: '#d9f99d',
+    rimTop: '#fb7185',
+    rimBot: '#38bdf8',
+  },
+  {
+    id: 'ice',
+    name: 'Toundra de Glace',
+    emoji: '❄️',
+    bg: '#0c2740',
+    fogDensity: 0.014,
+    hemiSky: '#e0f2fe',
+    hemiGround: '#1e3a5f',
+    floorTint: '#bae6fd',
+    outerFloor: '#cbd5e1',
+    clearingTint: '#e0f2fe',
+    foliage: ['#7dd3fc', '#bae6fd', '#e0f2fe'],
+    trunk: '#475569',
+    rock: '#64748b',
+    stone: '#94a3b8',
+    coal: '#0284c7',
+    coalEmissive: '#38bdf8',
+    torchGlow: '#7dd3fc',
+    mush: ['#38bdf8', '#a5f3fc', '#c084fc'],
+    ember: '#f0f9ff',
+    rimTop: '#38bdf8',
+    rimBot: '#a5f3fc',
+  },
+  {
+    id: 'lava',
+    name: 'Volcan de Lave',
+    emoji: '🌋',
+    bg: '#2b0b0b',
+    fogDensity: 0.016,
+    hemiSky: '#fdba74',
+    hemiGround: '#450a0a',
+    floorTint: '#7f1d1d',
+    outerFloor: '#2a0e0e',
+    clearingTint: '#9a3412',
+    foliage: ['#3f1d1d', '#7c2d12', '#991b1b'],
+    trunk: '#1c1917',
+    rock: '#292524',
+    stone: '#44403c',
+    coal: '#dc2626',
+    coalEmissive: '#f97316',
+    torchGlow: '#f97316',
+    mush: ['#fb923c', '#facc15', '#ef4444'],
+    ember: '#fdba74',
+    rimTop: '#f97316',
+    rimBot: '#ef4444',
+  },
+  {
+    id: 'clouds',
+    name: 'Ciel de Nuages',
+    emoji: '☁️',
+    bg: '#38bdf8',
+    fogDensity: 0.011,
+    hemiSky: '#ffffff',
+    hemiGround: '#bae6fd',
+    floorTint: '#f8fafc',
+    outerFloor: '#e0f2fe',
+    clearingTint: '#fffbeb',
+    foliage: ['#ffffff', '#f0f9ff', '#e0f2fe'],
+    trunk: '#94a3b8',
+    rock: '#cbd5e1',
+    stone: '#e2e8f0',
+    coal: '#f59e0b',
+    coalEmissive: '#fde047',
+    torchGlow: '#fef08a',
+    mush: ['#f472b6', '#fde047', '#60a5fa'],
+    ember: '#fef9c3',
+    rimTop: '#f472b6',
+    rimBot: '#fde047',
+  },
+  {
+    id: 'desert',
+    name: 'Désert Doré',
+    emoji: '🏜️',
+    bg: '#4a2511',
+    fogDensity: 0.013,
+    hemiSky: '#fde68a',
+    hemiGround: '#78350f',
+    floorTint: '#fcd34d',
+    outerFloor: '#b45309',
+    clearingTint: '#fef3c7',
+    foliage: ['#65a30d', '#4d7c0f', '#a16207'],
+    trunk: '#78350f',
+    rock: '#d97706',
+    stone: '#92400e',
+    coal: '#ea580c',
+    coalEmissive: '#facc15',
+    torchGlow: '#fbbf24',
+    mush: ['#fbbf24', '#fb7185', '#34d399'],
+    ember: '#fef08a',
+    rimTop: '#f59e0b',
+    rimBot: '#38bdf8',
+  },
+  {
+    id: 'crystal',
+    name: 'Grotte de Cristal',
+    emoji: '💎',
+    bg: '#1e1036',
+    fogDensity: 0.015,
+    hemiSky: '#d8b4fe',
+    hemiGround: '#2e1065',
+    floorTint: '#a78bfa',
+    outerFloor: '#1b0f30',
+    clearingTint: '#ddd6fe',
+    foliage: ['#7e22ce', '#a855f7', '#06b6d4'],
+    trunk: '#3b0764',
+    rock: '#4c1d95',
+    stone: '#5b21b6',
+    coal: '#c026d3',
+    coalEmissive: '#e879f9',
+    torchGlow: '#e879f9',
+    mush: ['#22d3ee', '#e879f9', '#facc15'],
+    ember: '#f0abfc',
+    rimTop: '#e879f9',
+    rimBot: '#22d3ee',
+  },
+  {
+    id: 'autumn',
+    name: 'Automne Magique',
+    emoji: '🍁',
+    bg: '#311a0e',
+    fogDensity: 0.013,
+    hemiSky: '#fed7aa',
+    hemiGround: '#431407',
+    floorTint: '#fdba74',
+    outerFloor: '#451a03',
+    clearingTint: '#ffedd5',
+    foliage: ['#ea580c', '#dc2626', '#d97706'],
+    trunk: '#451a03',
+    rock: '#57534e',
+    stone: '#78716c',
+    coal: '#b45309',
+    coalEmissive: '#fb923c',
+    torchGlow: '#fb923c',
+    mush: ['#fbbf24', '#f87171', '#fef08a'],
+    ember: '#fed7aa',
+    rimTop: '#fb923c',
+    rimBot: '#fde047',
+  },
+  {
+    id: 'swamp',
+    name: 'Marais Mystique',
+    emoji: '🐸',
+    bg: '#0c2620',
+    fogDensity: 0.017,
+    hemiSky: '#bef264',
+    hemiGround: '#052e16',
+    floorTint: '#86efac',
+    outerFloor: '#064e3b',
+    clearingTint: '#bbf7d0',
+    foliage: ['#166534', '#3f6212', '#115e59'],
+    trunk: '#365314',
+    rock: '#3f6212',
+    stone: '#334155',
+    coal: '#65a30d',
+    coalEmissive: '#a3e635',
+    torchGlow: '#a3e635',
+    mush: ['#a3e635', '#2dd4bf', '#facc15'],
+    ember: '#bef264',
+    rimTop: '#a3e635',
+    rimBot: '#2dd4bf',
+  },
+  {
+    id: 'sakura',
+    name: 'Jardin de Cerisiers',
+    emoji: '🌸',
+    bg: '#2c1732',
+    fogDensity: 0.012,
+    hemiSky: '#fbcfe8',
+    hemiGround: '#3b0764',
+    floorTint: '#f5d0fe',
+    outerFloor: '#331d38',
+    clearingTint: '#fce7f3',
+    foliage: ['#f472b6', '#f9a8d4', '#fbcfe8'],
+    trunk: '#5c3a21',
+    rock: '#64748b',
+    stone: '#94a3b8',
+    coal: '#db2777',
+    coalEmissive: '#f472b6',
+    torchGlow: '#f9a8d4',
+    mush: ['#f9a8d4', '#fef08a', '#c084fc'],
+    ember: '#fbcfe8',
+    rimTop: '#f472b6',
+    rimBot: '#fef08a',
+  },
+  {
+    id: 'astral',
+    name: 'Royaume Astral',
+    emoji: '🌌',
+    bg: '#090b24',
+    fogDensity: 0.013,
+    hemiSky: '#818cf8',
+    hemiGround: '#020617',
+    floorTint: '#6366f1',
+    outerFloor: '#0b0e2d',
+    clearingTint: '#c7d2fe',
+    foliage: ['#312e81', '#4338ca', '#0284c7'],
+    trunk: '#1e1b4b',
+    rock: '#1e293b',
+    stone: '#334155',
+    coal: '#0284c7',
+    coalEmissive: '#38bdf8',
+    torchGlow: '#818cf8',
+    mush: ['#fde047', '#38bdf8', '#c084fc'],
+    ember: '#fef08a',
+    rimTop: '#c084fc',
+    rimBot: '#38bdf8',
+  },
+];
+
+export function getBiomeForLevel(level: number): BiomeTheme {
+  const idx = Math.abs(Math.max(1, Math.floor(level)) - 1) % BIOME_THEMES.length;
+  return BIOME_THEMES[idx];
+}
+
 function buildPineTree(scale: number, seed: number): THREE.Group {
   const g = new THREE.Group();
   const trunk = new THREE.Mesh(
@@ -202,6 +464,7 @@ function buildPineTree(scale: number, seed: number): THREE.Group {
   );
   trunk.position.y = 0.75;
   trunk.castShadow = true;
+  trunk.userData.biomeRole = 'trunk';
   g.add(trunk);
 
   const greens = ['#154731', '#1b5e3f', '#226d47'];
@@ -217,6 +480,8 @@ function buildPineTree(scale: number, seed: number): THREE.Group {
     cone.rotation.y = seed + tier * 0.4;
     cone.castShadow = true;
     cone.receiveShadow = true;
+    cone.userData.biomeRole = 'foliage';
+    cone.userData.biomeIdx = (tier + Math.floor(seed)) % 3;
     g.add(cone);
   }
   g.scale.setScalar(scale);
@@ -231,6 +496,7 @@ function buildLeafyTree(scale: number, seed: number): THREE.Group {
   );
   trunk.position.y = 0.9;
   trunk.castShadow = true;
+  trunk.userData.biomeRole = 'trunk';
   g.add(trunk);
 
   const leafColors = ['#2d6a4f', '#40916c', '#1b4332'];
@@ -249,13 +515,15 @@ function buildLeafyTree(scale: number, seed: number): THREE.Group {
     m.position.set(px, py, pz);
     m.castShadow = true;
     m.receiveShadow = true;
+    m.userData.biomeRole = 'foliage';
+    m.userData.biomeIdx = Math.floor(seed) % 3;
     g.add(m);
   }
   g.scale.setScalar(scale);
   return g;
 }
 
-function buildMushroom(color: string, scale = 1): THREE.Group {
+function buildMushroom(color: string, scale = 1, idx = 0): THREE.Group {
   const g = new THREE.Group();
   const stem = new THREE.Mesh(
     new THREE.CylinderGeometry(0.08, 0.11, 0.28, 7),
@@ -272,6 +540,8 @@ function buildMushroom(color: string, scale = 1): THREE.Group {
     }),
   );
   cap.position.y = 0.32;
+  cap.userData.biomeRole = 'mushCap';
+  cap.userData.biomeIdx = idx % 3;
   g.add(stem, cap);
   g.scale.setScalar(scale);
   return g;
@@ -702,6 +972,18 @@ export class MagicDuelScene {
   private readonly raycaster = new THREE.Raycaster();
   private readonly tapPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.0);
 
+  private readonly hemiLight: THREE.HemisphereLight;
+  private readonly rimTopLight: THREE.PointLight;
+  private readonly rimBotLight: THREE.PointLight;
+  private readonly forestFloorMat: THREE.MeshStandardMaterial;
+  private readonly outerFloorMat: THREE.MeshStandardMaterial;
+  private readonly clearingMat: THREE.MeshStandardMaterial;
+  private readonly rockMat: THREE.MeshStandardMaterial;
+  private readonly stoneMat: THREE.MeshStandardMaterial;
+  private readonly coalMat: THREE.MeshStandardMaterial;
+  private readonly torchGlowMats: THREE.SpriteMaterial[] = [];
+  private readonly emberMat: THREE.PointsMaterial;
+
   private readonly embers: THREE.Points;
   private readonly emberPhases: Float32Array;
   private readonly fxGroup = new THREE.Group();
@@ -778,8 +1060,8 @@ export class MagicDuelScene {
     this.camera.lookAt(0, 0.6, -1.5);
 
     // Rich moonlit forest lighting
-    const hemi = new THREE.HemisphereLight('#a7f3d0', '#132a1c', 0.96);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight('#a7f3d0', '#132a1c', 0.96);
+    this.scene.add(this.hemiLight);
 
     const key = new THREE.DirectionalLight('#fef3c7', 1.55);
     key.position.set(10, 24, 14);
@@ -794,28 +1076,30 @@ export class MagicDuelScene {
     key.shadow.camera.bottom = -d;
     this.scene.add(key);
 
-    const rimTop = new THREE.PointLight('#fb7185', 2.8, 28);
-    rimTop.position.set(0, 4.8, -9.2);
-    this.scene.add(rimTop);
+    this.rimTopLight = new THREE.PointLight('#fb7185', 2.8, 28);
+    this.rimTopLight.position.set(0, 4.8, -9.2);
+    this.scene.add(this.rimTopLight);
 
-    const rimBot = new THREE.PointLight('#38bdf8', 3.0, 28);
-    rimBot.position.set(0, 4.8, 5.2);
-    this.scene.add(rimBot);
+    this.rimBotLight = new THREE.PointLight('#38bdf8', 3.0, 28);
+    this.rimBotLight.position.set(0, 4.8, 5.2);
+    this.scene.add(this.rimBotLight);
 
     // Wide forest mossy floor with scrolling dirt path texture
     this.forestPathTex = createForestPathTexture();
+    this.forestFloorMat = new THREE.MeshStandardMaterial({ map: this.forestPathTex, roughness: 0.94 });
     const forestFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(34, 80),
-      new THREE.MeshStandardMaterial({ map: this.forestPathTex, roughness: 0.94 }),
+      this.forestFloorMat,
     );
     forestFloor.rotation.x = -Math.PI / 2;
     forestFloor.position.set(0, -0.04, -4);
     forestFloor.receiveShadow = true;
     this.scene.add(forestFloor);
 
+    this.outerFloorMat = new THREE.MeshStandardMaterial({ color: '#132a1c', roughness: 0.96 });
     const outerFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(140, 140),
-      new THREE.MeshStandardMaterial({ color: '#132a1c', roughness: 0.96 }),
+      this.outerFloorMat,
     );
     outerFloor.rotation.x = -Math.PI / 2;
     outerFloor.position.y = -0.08;
@@ -823,15 +1107,16 @@ export class MagicDuelScene {
 
     // Large mossy stone clearing spanning both distant wizards (fades softly during forest walk!)
     const clearingTex = createForestClearingTexture();
+    this.clearingMat = new THREE.MeshStandardMaterial({
+      map: clearingTex,
+      roughness: 0.88,
+      metalness: 0.04,
+      transparent: true,
+      opacity: 1,
+    });
     this.clearingMesh = new THREE.Mesh(
       new THREE.CircleGeometry(15.5, 48),
-      new THREE.MeshStandardMaterial({
-        map: clearingTex,
-        roughness: 0.88,
-        metalness: 0.04,
-        transparent: true,
-        opacity: 1,
-      }),
+      this.clearingMat,
     );
     this.clearingMesh.rotation.x = -Math.PI / 2;
     this.clearingMesh.position.set(0, 0.0, -2.4);
@@ -872,7 +1157,7 @@ export class MagicDuelScene {
     }
 
     // Scrolling mossy boulders bordering the forest path
-    const rockMat = new THREE.MeshStandardMaterial({ color: '#4b5563', roughness: 0.88 });
+    this.rockMat = new THREE.MeshStandardMaterial({ color: '#4b5563', roughness: 0.88 });
     const rockCoords: Array<[number, number, number]> = [
       [-9.4, -18.0, 0.92],
       [9.6, -12.0, 0.88],
@@ -882,7 +1167,7 @@ export class MagicDuelScene {
       [9.0, -22.0, 1.02],
     ];
     for (const [rx, rz, rs] of rockCoords) {
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 0), rockMat);
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 0), this.rockMat);
       rock.scale.set(1.25, 0.72, 1.0);
       rock.position.set(rx, rs * 0.35, rz);
       rock.castShadow = true;
@@ -897,7 +1182,7 @@ export class MagicDuelScene {
       const side = i % 2 === 0 ? -1 : 1;
       const row = Math.floor(i / 2);
       const tz = SCROLL_MIN_Z + (row / 7) * SCROLL_SPAN + (side > 0 ? 2.1 : 0);
-      const mush = buildMushroom(mushColors[i % mushColors.length], 1.0 + (i % 3) * 0.25);
+      const mush = buildMushroom(mushColors[i % mushColors.length], 1.0 + (i % 3) * 0.25, i % 3);
       mush.position.set(side * (8.4 + (i % 2) * 1.4), 0, tz);
       this.scene.add(mush);
       this.scrollProps.push(mush);
@@ -910,23 +1195,23 @@ export class MagicDuelScene {
       [-8.6, 3.6],
       [8.6, 3.6],
     ];
-    const stoneMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.85 });
-    const coalMat = new THREE.MeshStandardMaterial({
+    this.stoneMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.85 });
+    this.coalMat = new THREE.MeshStandardMaterial({
       color: '#7c2d12',
       emissive: '#ea580c',
       emissiveIntensity: 0.85,
     });
     brazierPositions.forEach(([bx, bz], i) => {
-      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.62, 1.5, 8), stoneMat);
+      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.62, 1.5, 8), this.stoneMat);
       stand.position.set(bx, 0.75, bz);
       stand.castShadow = true;
       this.scene.add(stand);
 
-      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.4, 0.4, 10), stoneMat);
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.4, 0.4, 10), this.stoneMat);
       bowl.position.set(bx, 1.62, bz);
       this.scene.add(bowl);
 
-      const coals = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.12, 10), coalMat);
+      const coals = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.12, 10), this.coalMat);
       coals.position.set(bx, 1.78, bz);
       this.scene.add(coals);
 
@@ -937,16 +1222,16 @@ export class MagicDuelScene {
       flame.position.set(bx, 2.46, bz);
       this.scene.add(flame);
 
-      const glow = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: this.glowTex,
-          color: '#fb923c',
-          transparent: true,
-          opacity: 0.55,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        }),
-      );
+      const glowMat = new THREE.SpriteMaterial({
+        map: this.glowTex,
+        color: '#fb923c',
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.torchGlowMats.push(glowMat);
+      const glow = new THREE.Sprite(glowMat);
       glow.scale.set(2.9, 2.9, 1);
       glow.position.set(bx, 2.38, bz);
       this.scene.add(glow);
@@ -1006,7 +1291,7 @@ export class MagicDuelScene {
     }
     const emberGeo = new THREE.BufferGeometry();
     emberGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const emberMat = new THREE.PointsMaterial({
+    this.emberMat = new THREE.PointsMaterial({
       color: '#d9f99d',
       size: 0.28,
       map: this.glowTex,
@@ -1015,12 +1300,55 @@ export class MagicDuelScene {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    this.embers = new THREE.Points(emberGeo, emberMat);
+    this.embers = new THREE.Points(emberGeo, this.emberMat);
     this.scene.add(this.embers);
 
     this.scene.add(this.fxGroup);
+    this.setBiome(1);
     this.setChallengeText('3 + 4 = ?');
     this.resize();
+  }
+
+  /** Instantly switch the entire 3D arena to the biome for `level` (cycles every 10 levels). */
+  setBiome(level: number): BiomeTheme {
+    const theme = getBiomeForLevel(level);
+    this.scene.background = new THREE.Color(theme.bg);
+    this.scene.fog = new THREE.FogExp2(theme.bg, theme.fogDensity);
+    this.hemiLight.color.set(theme.hemiSky);
+    this.hemiLight.groundColor.set(theme.hemiGround);
+    this.rimTopLight.color.set(theme.rimTop);
+    this.rimBotLight.color.set(theme.rimBot);
+    this.forestFloorMat.color.set(theme.floorTint);
+    this.outerFloorMat.color.set(theme.outerFloor);
+    this.clearingMat.color.set(theme.clearingTint);
+    this.rockMat.color.set(theme.rock);
+    this.stoneMat.color.set(theme.stone);
+    this.coalMat.color.set(theme.coal);
+    this.coalMat.emissive.set(theme.coalEmissive);
+    for (const gm of this.torchGlowMats) {
+      gm.color.set(theme.torchGlow);
+    }
+    this.emberMat.color.set(theme.ember);
+
+    for (const prop of this.scrollProps) {
+      prop.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const role = obj.userData.biomeRole;
+        const idx = Number(obj.userData.biomeIdx ?? 0) % 3;
+        const mat = obj.material as THREE.MeshStandardMaterial;
+        if (!mat || !role) return;
+        if (role === 'foliage') {
+          mat.color.set(theme.foliage[idx]);
+        } else if (role === 'trunk') {
+          mat.color.set(theme.trunk);
+        } else if (role === 'mushCap') {
+          const c = theme.mush[idx];
+          mat.color.set(c);
+          mat.emissive.set(c);
+        }
+      });
+    }
+    return theme;
   }
 
   resize(): void {

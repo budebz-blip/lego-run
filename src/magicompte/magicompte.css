@@ -185,6 +185,27 @@ body.mc-body {
   gap: 3px;
 }
 
+.mc-level-pill {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  padding: 2px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
+.mc-hp-count {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: #fda4af;
+  padding: 0 4px;
+}
+
 .mc-streak {
   font-family: var(--font-display);
   font-size: 12px;

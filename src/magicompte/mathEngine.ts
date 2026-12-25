@@ -15,12 +15,14 @@ export function generateChoices(
   answer: number,
   rng: () => number = Math.random,
   count = 4,
+  maxNumber = 10,
 ): number[] {
+  const cap = Math.max(4, Math.floor(maxNumber));
   const chosen = new Set<number>([answer]);
   // Prefer plausible nearby distractors first so button mode teaches real mental math
   const candidates: number[] = [];
-  for (let delta = 1; delta <= 10; delta++) {
-    if (answer + delta <= 10) candidates.push(answer + delta);
+  for (let delta = 1; delta <= cap; delta++) {
+    if (answer + delta <= cap) candidates.push(answer + delta);
     if (answer - delta >= 0) candidates.push(answer - delta);
   }
 
@@ -31,7 +33,7 @@ export function generateChoices(
     chosen.add(pool.splice(idx, 1)[0]);
   }
   while (chosen.size < count) {
-    const n = Math.floor(rng() * 11);
+    const n = Math.floor(rng() * (cap + 1));
     chosen.add(n);
   }
 
@@ -44,13 +46,15 @@ export function generateChoices(
 }
 
 /**
- * Generates an addition or subtraction question whose result is strictly in [0, 10].
+ * Generates an addition or subtraction question whose result is strictly in [0, maxNumber].
  * Avoids repeating the previous question text when possible.
  */
 export function generateMathChallenge(
   prevText?: string,
   rng: () => number = Math.random,
+  maxNumber = 10,
 ): MathChallenge {
+  const cap = Math.max(4, Math.floor(maxNumber));
   const op: MathOp = prevText?.includes(' + ')
     ? '-'
     : prevText?.includes(' - ')
@@ -64,8 +68,8 @@ export function generateMathChallenge(
     let answer = 0;
 
     if (op === '+') {
-      // Avoid too many trivial 0+0 questions while still allowing 0..10 answers
-      answer = 1 + Math.floor(rng() * 10); // 1..10
+      // Avoid too many trivial 0+0 questions while still allowing 0..cap answers
+      answer = 1 + Math.floor(rng() * cap); // 1..cap
       a = Math.floor(rng() * (answer + 1));
       b = answer - a;
       if (a === 0 && rng() < 0.65) {
@@ -77,8 +81,8 @@ export function generateMathChallenge(
         a = answer - b;
       }
     } else {
-      a = 1 + Math.floor(rng() * 10); // 1..10
-      b = 1 + Math.floor(rng() * a); // 1..a -> answer in 0..9
+      a = 1 + Math.floor(rng() * cap); // 1..cap
+      b = 1 + Math.floor(rng() * a); // 1..a -> answer in 0..cap-1
       if (b === a && rng() < 0.5 && a > 1) {
         b = Math.max(1, a - 1);
       }
@@ -93,17 +97,20 @@ export function generateMathChallenge(
       op,
       answer,
       text,
-      choices: generateChoices(answer, rng, 4),
+      choices: generateChoices(answer, rng, 4, cap),
     };
   }
 
   // Deterministic fallback
+  const fallbackAnswer = Math.min(7, cap);
+  const fallbackA = Math.min(3, fallbackAnswer);
+  const fallbackB = fallbackAnswer - fallbackA;
   return {
-    a: 3,
-    b: 4,
+    a: fallbackA,
+    b: fallbackB,
     op: '+',
-    answer: 7,
-    text: '3 + 4 = ?',
-    choices: generateChoices(7, rng, 4),
+    answer: fallbackAnswer,
+    text: `${fallbackA} + ${fallbackB} = ?`,
+    choices: generateChoices(fallbackAnswer, rng, 4, cap),
   };
 }

@@ -42,6 +42,28 @@ describe('magicompte mathEngine', () => {
     expect(addCount).toBe(100);
     expect(subCount).toBe(100);
   });
+
+  it('scales math challenges up with maxNumber for higher levels', () => {
+    for (const maxNum of [11, 12, 15]) {
+      let prev: string | undefined;
+      let sawAbove10 = false;
+      for (let i = 0; i < 80; i++) {
+        const ch = generateMathChallenge(prev, Math.random, maxNum);
+        expect(ch.answer).toBeGreaterThanOrEqual(0);
+        expect(ch.answer).toBeLessThanOrEqual(maxNum);
+        if (ch.answer > 10 || ch.a > 10) sawAbove10 = true;
+        expect(ch.choices).toHaveLength(4);
+        expect(new Set(ch.choices).size).toBe(4);
+        expect(ch.choices).toContain(ch.answer);
+        for (const c of ch.choices) {
+          expect(c).toBeGreaterThanOrEqual(0);
+          expect(c).toBeLessThanOrEqual(maxNum);
+        }
+        prev = ch.text;
+      }
+      expect(sawAbove10).toBe(true);
+    }
+  });
 });
 
 describe('magicompte digitRecognizer', () => {

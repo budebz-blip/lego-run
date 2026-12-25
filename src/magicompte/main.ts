@@ -1,12 +1,15 @@
 import './magicompte.css';
 import { recognizeDigit, type Point2D, type Stroke } from './digitRecognizer';
-import { MagicDuelScene } from './MagicDuelScene';
+import { getBiomeForLevel, MagicDuelScene, type BiomeTheme } from './MagicDuelScene';
 import { generateMathChallenge, type MathChallenge } from './mathEngine';
 
 const MAX_HP = 5;
 const AUTO_SUBMIT_MS = 1900;
 const DODGE_DURATION_S = 5.0;
 const WALK_DURATION_S = 10.0;
+
+const enemyMaxHpForLevel = (lvl: number): number => MAX_HP + (lvl - 1);
+const maxNumberForLevel = (lvl: number): number => 10 + (lvl - 1);
 
 type AnswerPhase = 'choose' | 'trace';
 
@@ -24,11 +27,14 @@ const canvas = document.querySelector<HTMLCanvasElement>('#mc-canvas')!;
 const uiRoot = document.querySelector<HTMLElement>('#mc-ui')!;
 const scene = new MagicDuelScene(canvas);
 
+let level = 1;
+let currentBiome: BiomeTheme = getBiomeForLevel(level);
 let phase: AnswerPhase = 'choose';
 let playerHp = MAX_HP;
-let enemyHp = MAX_HP;
+let enemyMaxHp = enemyMaxHpForLevel(level);
+let enemyHp = enemyMaxHp;
 let streak = 0;
-let challenge: MathChallenge = generateMathChallenge();
+let challenge: MathChallenge = generateMathChallenge(undefined, Math.random, maxNumberForLevel(level));
 let busy = false;
 let dodging = false;
 let dodgeTimeLeft = 0;
@@ -61,9 +67,12 @@ function clearWalkTick(): void {
   }
 }
 
-function renderHpOrbs(hp: number, kind: 'enemy' | 'player'): string {
+function renderHpOrbs(hp: number, kind: 'enemy' | 'player', maxHp = MAX_HP): string {
+  if (maxHp > 8) {
+    return `<span class="mc-hp-count">${hp}/${maxHp}</span>`;
+  }
   let html = '';
-  for (let i = 0; i < MAX_HP; i++) {
+  for (let i = 0; i < maxHp; i++) {
     html += `<span class="mc-hp-orb ${kind}${i >= hp ? ' lost' : ''}"></span>`;
   }
   return html;
@@ -333,7 +342,7 @@ function startForestWalk(): void {
       walking = false;
       busy = false;
       if (playerHp > 0 && enemyHp > 0 && !gameOver) {
-        challenge = generateMathChallenge(challenge.text);
+        challenge = generateMathChallenge(challenge.text, Math.random, maxNumberForLevel(level));
         scene.setChallengeText(challenge.text);
         phase = 'choose';
         renderUi();
@@ -409,11 +418,38 @@ function resolveAnswer(guessed: number, btnEl?: HTMLButtonElement): void {
   }
 }
 
+function startNextLevel(): void {
+  clearDodgeTick();
+  clearWalkTick();
+  level += 1;
+  currentBiome = scene.setBiome(level);
+  playerHp = MAX_HP;
+  enemyMaxHp = enemyMaxHpForLevel(level);
+  enemyHp = enemyMaxHp;
+  phase = 'choose';
+  busy = false;
+  dodging = false;
+  walking = false;
+  gameOver = false;
+  strokes = [];
+  activeStroke = null;
+  detectedDigit = null;
+  autoSubmitStart = null;
+  challenge = generateMathChallenge(challenge.text, Math.random, maxNumberForLevel(level));
+  scene.setDuelMode('duel');
+  scene.setChallengeText(challenge.text);
+  renderUi();
+  setFeedback(`Niveau ${level} : ${currentBiome.emoji} ${currentBiome.name} !`, 'ok');
+}
+
 function resetGame(): void {
   clearDodgeTick();
   clearWalkTick();
+  level = 1;
+  currentBiome = scene.setBiome(level);
   playerHp = MAX_HP;
-  enemyHp = MAX_HP;
+  enemyMaxHp = enemyMaxHpForLevel(level);
+  enemyHp = enemyMaxHp;
   streak = 0;
   phase = 'choose';
   busy = false;
@@ -424,7 +460,7 @@ function resetGame(): void {
   activeStroke = null;
   detectedDigit = null;
   autoSubmitStart = null;
-  challenge = generateMathChallenge();
+  challenge = generateMathChallenge(undefined, Math.random, maxNumberForLevel(level));
   scene.setDuelMode('duel');
   scene.setChallengeText(challenge.text);
   renderUi();
@@ -469,19 +505,36 @@ function renderUi(): void {
     <div class="mc-walk-banner" id="mc-walk-banner">🌲 Touche les monstres ! ${walkTimeLeft}s</div>`
     : '';
 
+  const nextBiome = getBiomeForLevel(level + 1);
+  const nextEnemyHp = enemyMaxHpForLevel(level + 1);
+  const nextMaxNum = maxNumberForLevel(level + 1);
   const modalHtml = gameOver
-    ? `
+    ? playerHp <= 0
+      ? `
     <div class="mc-modal-backdrop">
       <div class="mc-modal-card">
-        <h2 class="mc-modal-title${playerHp <= 0 ? ' defeat' : ''}">
-          ${playerHp <= 0 ? 'Défaite…' : 'Victoire !'}
-        </h2>
+        <h2 class="mc-modal-title defeat">Défaite…</h2>
         <p class="mc-modal-sub">
-          ${playerHp <= 0 ? 'Le sorcier rival a gagné cette manche.' : 'Tu as vaincu le sorcier rival !'}
+          Niveau ${level} • ${currentBiome.emoji} ${currentBiome.name}<br/>
+          Le sorcier rival a gagné cette manche.
         </p>
         <div class="mc-modal-actions">
           <a class="secondary" href="./">← Menu</a>
           <button class="primary" id="mc-replay" type="button">Rejouer</button>
+        </div>
+      </div>
+    </div>`
+      : `
+    <div class="mc-modal-backdrop">
+      <div class="mc-modal-card">
+        <h2 class="mc-modal-title">Niveau ${level} réussi !</h2>
+        <p class="mc-modal-sub">
+          Prochain monde : <strong>${nextBiome.emoji} ${nextBiome.name}</strong><br/>
+          Rival : ${nextEnemyHp} ❤️ • Nombres jusqu'à ${nextMaxNum}
+        </p>
+        <div class="mc-modal-actions">
+          <a class="secondary" href="./">← Menu</a>
+          <button class="primary" id="mc-next-level" type="button">Niveau ${level + 1} →</button>
         </div>
       </div>
     </div>`
@@ -491,9 +544,10 @@ function renderUi(): void {
     <div class="mc-topbar">
       <a class="mc-pill-btn" href="./" aria-label="Menu">← Menu</a>
       <div class="mc-top-center">
+        <div class="mc-level-pill">Niv. ${level} • ${currentBiome.emoji} ${currentBiome.name}</div>
         <div class="mc-hp-strip enemy" aria-label="Vie du rival">
           <span class="mc-hp-label">Rival</span>
-          ${renderHpOrbs(enemyHp, 'enemy')}
+          ${renderHpOrbs(enemyHp, 'enemy', enemyMaxHp)}
         </div>
         ${streak >= 2 ? `<div class="mc-streak">🔥 Série ×${streak}</div>` : ''}
       </div>
@@ -507,7 +561,7 @@ function renderUi(): void {
       <div class="mc-feedback" id="mc-feedback"></div>
       <div class="mc-hp-strip player" aria-label="Ta vie">
         <span class="mc-hp-label">Toi</span>
-        <span id="mc-player-hp-orbs" style="display:inline-flex;gap:5px;">${renderHpOrbs(playerHp, 'player')}</span>
+        <span id="mc-player-hp-orbs" style="display:inline-flex;gap:5px;">${renderHpOrbs(playerHp, 'player', MAX_HP)}</span>
       </div>
       <div class="mc-answer-area${dodging || walking ? ' is-dodging' : ''}">
         ${bottomHtml}
@@ -571,6 +625,7 @@ function renderUi(): void {
   }
 
   uiRoot.querySelector('#mc-replay')?.addEventListener('click', resetGame);
+  uiRoot.querySelector('#mc-next-level')?.addEventListener('click', startNextLevel);
 }
 
 let keyLeft = false;
