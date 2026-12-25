@@ -50,7 +50,7 @@ interface FloatingDmg {
   maxLife: number;
 }
 
-const LANE_XS = [-2.7, 0, 2.7] as const;
+const LANE_XS = [-4.2, 0, 4.2] as const;
 
 function createGlowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -513,9 +513,9 @@ export class MagicDuelScene {
 
   private readonly playerWizard: ReturnType<typeof buildWizardMesh>;
   private readonly enemyWizard: ReturnType<typeof buildWizardMesh>;
-  // Positioned clearly inside the visible upper/middle playfield above the mobile bottom deck!
-  private readonly playerBaseZ = 2.15;
-  private readonly enemyBaseZ = -5.1;
+  // Positioned far apart across a wide enchanted clearing (~3x visible area!)
+  private readonly playerBaseZ = 4.2;
+  private readonly enemyBaseZ = -9.0;
 
   private readonly challengeCanvas: HTMLCanvasElement;
   private readonly challengeTex: THREE.CanvasTexture;
@@ -525,7 +525,7 @@ export class MagicDuelScene {
   private readonly embers: THREE.Points;
   private readonly emberPhases: Float32Array;
   private readonly fxGroup = new THREE.Group();
-  private readonly shardGeo = new THREE.OctahedronGeometry(0.14, 0);
+  private readonly shardGeo = new THREE.OctahedronGeometry(0.16, 0);
   private readonly glowTex = createGlowTexture();
 
   private projectiles: SpellProjectile[] = [];
@@ -535,7 +535,7 @@ export class MagicDuelScene {
   private floats: FloatingDmg[] = [];
 
   // Player dodge state
-  private playerLane = 1; // 0 = left (-2.7), 1 = center (0), 2 = right (+2.7)
+  private playerLane = 1; // 0 = left (-4.2), 1 = center (0), 2 = right (+4.2)
   private playerX = 0;
   private playerTilt = 0;
 
@@ -571,43 +571,43 @@ export class MagicDuelScene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.18;
 
-    // Enchanted twilight emerald forest atmosphere!
+    // Enchanted twilight emerald forest atmosphere (lighter fog so distant trees stay crisp!)
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#0f2419');
-    this.scene.fog = new THREE.FogExp2('#0f2419', 0.025);
+    this.scene.fog = new THREE.FogExp2('#0f2419', 0.013);
 
-    this.camera = new THREE.PerspectiveCamera(46, 1, 0.5, 95);
-    this.camera.position.set(0, 12.8, 10.6);
-    this.camera.lookAt(0, 0.8, -1.2);
+    this.camera = new THREE.PerspectiveCamera(46, 1, 0.5, 160);
+    this.camera.position.set(0, 21.0, 17.5);
+    this.camera.lookAt(0, 0.6, -1.5);
 
     // Rich moonlit forest lighting
-    const hemi = new THREE.HemisphereLight('#a7f3d0', '#132a1c', 0.9);
+    const hemi = new THREE.HemisphereLight('#a7f3d0', '#132a1c', 0.96);
     this.scene.add(hemi);
 
     const key = new THREE.DirectionalLight('#fef3c7', 1.55);
-    key.position.set(6, 16, 9);
+    key.position.set(10, 24, 14);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     key.shadow.camera.near = 2;
-    key.shadow.camera.far = 36;
-    const d = 12;
+    key.shadow.camera.far = 56;
+    const d = 20;
     key.shadow.camera.left = -d;
     key.shadow.camera.right = d;
     key.shadow.camera.top = d;
     key.shadow.camera.bottom = -d;
     this.scene.add(key);
 
-    const rimTop = new THREE.PointLight('#fb7185', 2.4, 18);
-    rimTop.position.set(0, 4.2, -5.2);
+    const rimTop = new THREE.PointLight('#fb7185', 2.8, 28);
+    rimTop.position.set(0, 4.8, -9.2);
     this.scene.add(rimTop);
 
-    const rimBot = new THREE.PointLight('#38bdf8', 2.6, 18);
-    rimBot.position.set(0, 4.2, 3.2);
+    const rimBot = new THREE.PointLight('#38bdf8', 3.0, 28);
+    rimBot.position.set(0, 4.8, 5.2);
     this.scene.add(rimBot);
 
     // Wide forest mossy floor
     const forestFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(72, 72),
+      new THREE.PlaneGeometry(130, 130),
       new THREE.MeshStandardMaterial({ color: '#132a1c', roughness: 0.95 }),
     );
     forestFloor.rotation.x = -Math.PI / 2;
@@ -615,57 +615,57 @@ export class MagicDuelScene {
     forestFloor.receiveShadow = true;
     this.scene.add(forestFloor);
 
-    // Sun-dappled mossy stone clearing
+    // Large mossy stone clearing spanning both distant wizards
     const clearingTex = createForestClearingTexture();
     const clearing = new THREE.Mesh(
-      new THREE.CircleGeometry(9.5, 42),
+      new THREE.CircleGeometry(15.5, 48),
       new THREE.MeshStandardMaterial({ map: clearingTex, roughness: 0.88, metalness: 0.04 }),
     );
     clearing.rotation.x = -Math.PI / 2;
-    clearing.position.set(0, 0.0, -1.2);
+    clearing.position.set(0, 0.0, -2.4);
     clearing.receiveShadow = true;
     this.scene.add(clearing);
 
     // Rotating GLSL arcane rune circle centered between the wizards
     this.runeMat = createRuneCircleShaderMaterial();
-    const runePlane = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 8.6), this.runeMat);
+    const runePlane = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 13.2), this.runeMat);
     runePlane.rotation.x = -Math.PI / 2;
-    runePlane.position.set(0, 0.03, -1.45);
+    runePlane.position.set(0, 0.03, -2.4);
     this.scene.add(runePlane);
 
     // Surrounding enchanted forest: pine trees, leafy oaks, mossy boulders, glowing mushrooms!
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2 + 0.12;
+    for (let i = 0; i < 32; i++) {
+      const a = (i / 32) * Math.PI * 2 + 0.08;
       // Keep direct camera sightline clear at front (south, a around PI/2)
-      const isFrontSightline = Math.sin(a) > 0.62 && Math.abs(Math.cos(a)) < 0.6;
+      const isFrontSightline = Math.sin(a) > 0.62 && Math.abs(Math.cos(a)) < 0.58;
       if (isFrontSightline) continue;
-      const dist = 8.4 + (i % 3) * 1.65;
+      const dist = 14.8 + (i % 3) * 2.8;
       const tx = Math.cos(a) * dist;
-      const tz = Math.sin(a) * dist - 1.6;
-      const sc = 0.88 + (i % 4) * 0.18;
+      const tz = Math.sin(a) * dist - 2.6;
+      const sc = 1.05 + (i % 4) * 0.22;
       const tree = i % 3 === 0 ? buildLeafyTree(sc, i) : buildPineTree(sc, i);
       tree.position.set(tx, 0, tz);
       this.scene.add(tree);
     }
 
     // Back-row deeper forest silhouette trees
-    for (let i = 0; i < 12; i++) {
-      const tx = -13 + i * 2.4;
-      const tz = -11.5 - (i % 2) * 2.2;
-      const tree = i % 2 === 0 ? buildPineTree(1.35, i + 7) : buildLeafyTree(1.25, i + 11);
+    for (let i = 0; i < 16; i++) {
+      const tx = -22 + i * 3.0;
+      const tz = -18.5 - (i % 2) * 3.0;
+      const tree = i % 2 === 0 ? buildPineTree(1.55, i + 7) : buildLeafyTree(1.45, i + 11);
       tree.position.set(tx, 0, tz);
       this.scene.add(tree);
     }
 
-    // Mossy boulders & glowing mushrooms bordering the clearing
+    // Mossy boulders & glowing mushrooms bordering the wide clearing
     const rockMat = new THREE.MeshStandardMaterial({ color: '#4b5563', roughness: 0.88 });
     const rockCoords: Array<[number, number, number]> = [
-      [-6.3, -3.5, 0.72],
-      [6.4, -3.2, 0.68],
-      [-5.9, 1.4, 0.62],
-      [6.0, 1.6, 0.7],
-      [-4.2, -7.2, 0.82],
-      [4.5, -7.0, 0.76],
+      [-10.2, -6.2, 0.92],
+      [10.4, -5.8, 0.88],
+      [-9.8, 2.2, 0.82],
+      [10.0, 2.4, 0.86],
+      [-7.2, -12.0, 1.05],
+      [7.4, -11.6, 0.98],
     ];
     for (const [rx, rz, rs] of rockCoords) {
       const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 0), rockMat);
@@ -677,21 +677,21 @@ export class MagicDuelScene {
     }
 
     const mushColors = ['#38bdf8', '#f472b6', '#fde047'];
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + 0.35;
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + 0.35;
       if (Math.sin(a) > 0.55) continue;
-      const r = 6.2 + (i % 2) * 1.1;
-      const mush = buildMushroom(mushColors[i % mushColors.length], 0.85 + (i % 3) * 0.2);
-      mush.position.set(Math.cos(a) * r, 0, Math.sin(a) * r - 1.5);
+      const r = 10.6 + (i % 2) * 1.6;
+      const mush = buildMushroom(mushColors[i % mushColors.length], 1.0 + (i % 3) * 0.25);
+      mush.position.set(Math.cos(a) * r, 0, Math.sin(a) * r - 2.4);
       this.scene.add(mush);
     }
 
     // 4 forest stone braziers with animated GLSL flames
     const brazierPositions = [
-      [-5.4, -4.6],
-      [5.4, -4.6],
-      [-5.4, 1.8],
-      [5.4, 1.8],
+      [-8.6, -8.4],
+      [8.6, -8.4],
+      [-8.6, 3.6],
+      [8.6, 3.6],
     ];
     const stoneMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.85 });
     const coalMat = new THREE.MeshStandardMaterial({
@@ -700,24 +700,24 @@ export class MagicDuelScene {
       emissiveIntensity: 0.85,
     });
     brazierPositions.forEach(([bx, bz], i) => {
-      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.52, 1.25, 8), stoneMat);
-      stand.position.set(bx, 0.62, bz);
+      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.62, 1.5, 8), stoneMat);
+      stand.position.set(bx, 0.75, bz);
       stand.castShadow = true;
       this.scene.add(stand);
 
-      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.34, 0.34, 10), stoneMat);
-      bowl.position.set(bx, 1.38, bz);
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.4, 0.4, 10), stoneMat);
+      bowl.position.set(bx, 1.62, bz);
       this.scene.add(bowl);
 
-      const coals = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.1, 10), coalMat);
-      coals.position.set(bx, 1.52, bz);
+      const coals = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.12, 10), coalMat);
+      coals.position.set(bx, 1.78, bz);
       this.scene.add(coals);
 
       const tMat = createTorchFlameShaderMaterial();
       tMat.uniforms.uSeed.value = i * 1.7;
       this.torchMats.push(tMat);
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.18, 10, 1, true), tMat);
-      flame.position.set(bx, 2.08, bz);
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.46, 1.48, 10, 1, true), tMat);
+      flame.position.set(bx, 2.46, bz);
       this.scene.add(flame);
 
       const glow = new THREE.Sprite(
@@ -725,13 +725,13 @@ export class MagicDuelScene {
           map: this.glowTex,
           color: '#fb923c',
           transparent: true,
-          opacity: 0.5,
+          opacity: 0.55,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         }),
       );
-      glow.scale.set(2.3, 2.3, 1);
-      glow.position.set(bx, 2.0, bz);
+      glow.scale.set(2.9, 2.9, 1);
+      glow.position.set(bx, 2.38, bz);
       this.scene.add(glow);
     });
 
@@ -763,35 +763,35 @@ export class MagicDuelScene {
     this.playerWizard.group.rotation.y = Math.PI; // faces -Z toward rival
     this.scene.add(this.playerWizard.group);
 
-    // Glowing fiery floating math challenge text hovering between both wizards
+    // Glowing fiery floating math challenge text hovering prominently between both distant wizards
     this.challengeCanvas = document.createElement('canvas');
     this.challengeCanvas.width = 768;
     this.challengeCanvas.height = 256;
     this.challengeTex = new THREE.CanvasTexture(this.challengeCanvas);
     this.challengeTex.colorSpace = THREE.SRGBColorSpace;
     this.challengeMat = createFieryTextShaderMaterial(this.challengeTex);
-    this.challengeMesh = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 2.25), this.challengeMat);
-    this.challengeMesh.position.set(0, 2.45, -1.65);
+    this.challengeMesh = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 3.1), this.challengeMat);
+    this.challengeMesh.position.set(0, 3.2, -2.4);
     this.challengeMesh.rotation.x = -0.62;
     this.scene.add(this.challengeMesh);
 
-    // Enchanted forest fireflies (warm gold & emerald glow)
-    const emberCount = 62;
+    // Enchanted forest fireflies drifting across the wider clearing
+    const emberCount = 86;
     const positions = new Float32Array(emberCount * 3);
     this.emberPhases = new Float32Array(emberCount);
     for (let i = 0; i < emberCount; i++) {
       const a = Math.random() * Math.PI * 2;
-      const r = 1.6 + Math.random() * 8.2;
+      const r = 2.2 + Math.random() * 14.0;
       positions[i * 3] = Math.cos(a) * r;
-      positions[i * 3 + 1] = 0.6 + Math.random() * 4.8;
-      positions[i * 3 + 2] = Math.sin(a) * r * 0.85 - 1.5;
+      positions[i * 3 + 1] = 0.7 + Math.random() * 5.8;
+      positions[i * 3 + 2] = Math.sin(a) * r * 0.85 - 2.4;
       this.emberPhases[i] = Math.random() * Math.PI * 2;
     }
     const emberGeo = new THREE.BufferGeometry();
     emberGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const emberMat = new THREE.PointsMaterial({
       color: '#d9f99d',
-      size: 0.22,
+      size: 0.28,
       map: this.glowTex,
       transparent: true,
       opacity: 0.84,
@@ -814,22 +814,22 @@ export class MagicDuelScene {
     const aspect = w / h;
     this.camera.aspect = aspect;
 
-    // Frame BOTH wizards cleanly in the upper 62% of the viewport so the bottom wand/choices UI never hides your wizard!
+    // Zoomed out ~1.73x further (~3x visible area) while keeping both wizards cleanly above the bottom UI deck!
     if (aspect < 0.85) {
-      this.camera.fov = 52;
-      this.camera.position.set(0, 14.2, 11.4);
-      this.camera.lookAt(0, 0.2, 1.0);
-      this.challengeMesh.scale.setScalar(0.8);
+      this.camera.fov = 54;
+      this.camera.position.set(0, 23.8, 19.6);
+      this.camera.lookAt(0, 0.2, 0.6);
+      this.challengeMesh.scale.setScalar(0.84);
     } else if (aspect < 1.15) {
-      this.camera.fov = 48;
-      this.camera.position.set(0, 13.4, 10.8);
-      this.camera.lookAt(0, 0.4, 0.6);
-      this.challengeMesh.scale.setScalar(0.92);
+      this.camera.fov = 50;
+      this.camera.position.set(0, 22.0, 18.4);
+      this.camera.lookAt(0, 0.4, 0.1);
+      this.challengeMesh.scale.setScalar(0.95);
     } else {
-      this.camera.fov = 44;
-      this.camera.position.set(0, 12.2, 10.2);
-      this.camera.lookAt(0, 0.6, 0.3);
-      this.challengeMesh.scale.setScalar(1.0);
+      this.camera.fov = 46;
+      this.camera.position.set(0, 20.4, 17.0);
+      this.camera.lookAt(0, 0.6, -0.5);
+      this.challengeMesh.scale.setScalar(1.04);
     }
     this.camera.updateProjectionMatrix();
   }
@@ -967,7 +967,7 @@ export class MagicDuelScene {
 
       // Glowing red ground lane telegraph strip so kids clearly read where to dodge
       const tele = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.15, this.playerBaseZ - this.enemyBaseZ + 0.8),
+        new THREE.PlaneGeometry(1.45, this.playerBaseZ - this.enemyBaseZ + 0.8),
         new THREE.MeshBasicMaterial({
           color: '#ef4444',
           transparent: true,
@@ -984,7 +984,7 @@ export class MagicDuelScene {
         group,
         laneX: lx,
         z: this.enemyBaseZ + 0.7,
-        speed: 8.6,
+        speed: 11.8,
         hitChecked: false,
         shaderMat,
         telegraph: tele,
@@ -1130,7 +1130,7 @@ export class MagicDuelScene {
       tm.uniforms.uTime.value = this.time;
     }
 
-    this.challengeMesh.position.y = 2.45 + Math.sin(this.time * 2.2) * 0.14;
+    this.challengeMesh.position.y = 3.2 + Math.sin(this.time * 2.2) * 0.16;
 
     // Fireflies drifting gently in the forest
     const posAttr = this.embers.geometry.getAttribute('position') as THREE.BufferAttribute;
