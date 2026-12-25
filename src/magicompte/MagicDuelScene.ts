@@ -1273,8 +1273,8 @@ export class MagicDuelScene {
     this.challengeTex.colorSpace = THREE.SRGBColorSpace;
     this.challengeMat = createFieryTextShaderMaterial(this.challengeTex);
     this.challengeMesh = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 3.5), this.challengeMat);
-    this.challengeMesh.position.set(0, 4.2, -2.4);
-    this.challengeMesh.rotation.x = -0.62;
+    this.challengeMesh.position.set(0, 1.85, -1.0);
+    this.challengeMesh.rotation.x = -1.1;
     this.scene.add(this.challengeMesh);
 
     // Enchanted forest fireflies drifting across the wider clearing
@@ -2159,7 +2159,7 @@ export class MagicDuelScene {
       tm.uniforms.uTime.value = this.time;
     }
 
-    this.challengeMesh.position.y = 4.2 + Math.sin(this.time * 2.2) * 0.16;
+    this.challengeMesh.position.y = 1.85 + Math.sin(this.time * 2.2) * 0.12;
 
     // Fireflies drifting gently in the forest
     const posAttr = this.embers.geometry.getAttribute('position') as THREE.BufferAttribute;
