@@ -77,6 +77,8 @@ interface ForestMonster {
   variant: 0 | 1 | 2;
   bobPhase: number;
   alive: boolean;
+  hp: number;
+  hitFlash: number;
 }
 
 const PLAYER_MAX_X = 6.8;
@@ -1208,10 +1210,12 @@ export class MagicDuelScene {
       variant,
       bobPhase: Math.random() * Math.PI * 2,
       alive: true,
+      hp: 2,
+      hitFlash: 0,
     });
   }
 
-  /** Cast a flashy curved spell that auto-targets the closest alive monster and live-tracks it so it never misses. */
+  /** Cast a flashy curved spell that auto-targets the closest alive monster, live-tracks it, and deals half AoE damage to nearby mobs. */
   tapCastSpell(clientX: number, clientY: number): void {
     if (!this.walkActive || this.spellCooldown > 0) return;
     this.spellCooldown = 0.09;
@@ -1261,20 +1265,50 @@ export class MagicDuelScene {
       '#ffffff',
       '#38bdf8',
       () => {
+        const impactX = targetMonster ? targetMonster.x : end.x;
+        const impactZ = targetMonster ? targetMonster.z : end.z;
+        const aoeRadius = 4.2;
+
+        // Expanding AoE splash ring so the blast radius reads clearly
+        this.spawnShockRing(impactX, 0.18, impactZ, '#38bdf8', aoeRadius * 1.35, 0.42);
+
+        let hitAny = false;
         if (targetMonster && targetMonster.alive) {
-          this.destroyMonster(targetMonster);
-        } else {
-          // Check splash radius in case a monster crawled into the blast
-          for (const m of this.monsters) {
-            if (m.alive && Math.hypot(m.x - end.x, m.z - end.z) < 2.2) {
-              this.destroyMonster(m);
-            }
+          this.damageMonster(targetMonster, 2); // Full direct damage
+          hitAny = true;
+        }
+
+        // Off-target AoE splash: half damage (1) to nearby monsters
+        for (const m of this.monsters) {
+          if (!m.alive || m === targetMonster) continue;
+          const d = Math.hypot(m.x - impactX, m.z - impactZ);
+          if (d <= aoeRadius) {
+            this.damageMonster(m, 1);
+            hitAny = true;
           }
-          this.spawnExplosion(end.x, 0.9, end.z, '#38bdf8', '#fde047', 12);
+        }
+
+        if (!hitAny) {
+          this.spawnExplosion(impactX, 0.9, impactZ, '#38bdf8', '#fde047', 12);
         }
       },
       targetMonster,
     );
+  }
+
+  private damageMonster(m: ForestMonster, dmg: number): void {
+    if (!m.alive) return;
+    m.hp -= dmg;
+    if (m.hp <= 0) {
+      this.destroyMonster(m);
+      return;
+    }
+    // Hurt feedback for off-target AoE splash hits (knockback + flash + spark burst)
+    m.hitFlash = 0.22;
+    m.z = Math.min(m.z - 0.55, this.playerBaseZ - 1.6);
+    const colA = m.variant === 0 ? '#4ade80' : m.variant === 1 ? '#e879f9' : '#fb7185';
+    this.spawnExplosion(m.x, 1.0, m.z, colA, '#38bdf8', 10);
+    this.spawnFlash(m.x, 1.05, m.z, '#fde047', 0.9, 3.2, 0.22);
   }
 
   private destroyMonster(m: ForestMonster): void {
@@ -1965,6 +1999,13 @@ export class MagicDuelScene {
         m.z,
       );
       m.group.rotation.y = Math.atan2(nx, nz);
+      if (m.hitFlash > 0) {
+        m.hitFlash = Math.max(0, m.hitFlash - cdt);
+        const pulse = Math.sin((m.hitFlash / 0.22) * Math.PI);
+        m.group.scale.set(1 + pulse * 0.26, 1 - pulse * 0.22, 1 + pulse * 0.26);
+      } else {
+        m.group.scale.setScalar(m.hp <= 1 ? 0.86 : 1.0);
+      }
     }
 
     // 5-second Fireball Dodge Phase (1 gentle-homing fireball every 1s!)
