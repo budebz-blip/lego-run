@@ -460,14 +460,27 @@ function renderUi(): void {
   });
 
   if (dodging) {
-    uiRoot.querySelector('#mc-dodge-left')?.addEventListener('pointerdown', (e) => {
+    const leftBtn = uiRoot.querySelector<HTMLButtonElement>('#mc-dodge-left');
+    const rightBtn = uiRoot.querySelector<HTMLButtonElement>('#mc-dodge-right');
+    const setDir = (dir: -1 | 0 | 1): void => scene.setMoveInput(dir);
+    leftBtn?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      scene.dodgeStep(-1);
+      leftBtn.setPointerCapture(e.pointerId);
+      setDir(-1);
     });
-    uiRoot.querySelector('#mc-dodge-right')?.addEventListener('pointerdown', (e) => {
+    const stopMove = (): void => setDir(0);
+    leftBtn?.addEventListener('pointerup', stopMove);
+    leftBtn?.addEventListener('pointercancel', stopMove);
+    leftBtn?.addEventListener('pointerleave', stopMove);
+
+    rightBtn?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      scene.dodgeStep(1);
+      rightBtn.setPointerCapture(e.pointerId);
+      setDir(1);
     });
+    rightBtn?.addEventListener('pointerup', stopMove);
+    rightBtn?.addEventListener('pointercancel', stopMove);
+    rightBtn?.addEventListener('pointerleave', stopMove);
   }
 
   if (mode === 'wand' && !dodging) {
@@ -488,12 +501,33 @@ function renderUi(): void {
   uiRoot.querySelector('#mc-replay')?.addEventListener('click', resetGame);
 }
 
+let keyLeft = false;
+let keyRight = false;
+function syncKeyMove(): void {
+  if (!dodging) {
+    scene.setMoveInput(0);
+    return;
+  }
+  scene.setMoveInput(keyLeft && !keyRight ? -1 : keyRight && !keyLeft ? 1 : 0);
+}
+
 window.addEventListener('keydown', (e) => {
-  if (!dodging) return;
   if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
-    scene.dodgeStep(-1);
+    keyLeft = true;
+    syncKeyMove();
   } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
-    scene.dodgeStep(1);
+    keyRight = true;
+    syncKeyMove();
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+    keyLeft = false;
+    syncKeyMove();
+  } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+    keyRight = false;
+    syncKeyMove();
   }
 });
 

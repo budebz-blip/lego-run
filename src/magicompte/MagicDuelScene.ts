@@ -9,21 +9,30 @@ import {
 interface SpellProjectile {
   group: THREE.Group;
   start: THREE.Vector3;
+  ctrl1: THREE.Vector3;
+  ctrl2: THREE.Vector3;
   end: THREE.Vector3;
   progress: number;
   duration: number;
+  colorA: string;
+  colorB: string;
   shaderMat: THREE.ShaderMaterial;
+  ring: THREE.Mesh;
+  ring2: THREE.Mesh;
+  trailTimer: number;
   onImpact: () => void;
 }
 
 interface DodgeFireball {
   group: THREE.Group;
-  laneX: number;
+  x: number;
+  vx: number;
   z: number;
   speed: number;
   hitChecked: boolean;
   shaderMat: THREE.ShaderMaterial;
-  telegraph: THREE.Mesh;
+  ring: THREE.Mesh;
+  trailTimer: number;
 }
 
 interface BurstParticle {
@@ -50,7 +59,8 @@ interface FloatingDmg {
   maxLife: number;
 }
 
-const LANE_XS = [-4.2, 0, 4.2] as const;
+const PLAYER_MAX_X = 6.8;
+const PLAYER_MOVE_SPEED = 8.2;
 
 function createGlowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -534,10 +544,12 @@ export class MagicDuelScene {
   private rings: ShockRing[] = [];
   private floats: FloatingDmg[] = [];
 
-  // Player dodge state
-  private playerLane = 1; // 0 = left (-4.2), 1 = center (0), 2 = right (+4.2)
+  // Gradual free horizontal movement state (no discrete lanes!)
+  private moveInput: -1 | 0 | 1 = 0;
   private playerX = 0;
+  private playerVx = 0;
   private playerTilt = 0;
+  private playerStepPuffTimer = 0;
 
   // 5s fireball dodge phase state
   private dodgeActive = false;
@@ -886,19 +898,15 @@ export class MagicDuelScene {
     }
   }
 
-  /** Step player wizard left (-1) or right (+1) across the 3 dodge lanes. */
-  dodgeStep(dir: -1 | 1): void {
-    const next = Math.max(0, Math.min(2, this.playerLane + dir));
-    if (next !== this.playerLane) {
-      this.playerLane = next;
-      this.playerTilt = -dir * 0.42;
-      this.spawnExplosion(this.playerX, 0.25, this.playerBaseZ, '#e2e8f0', '#38bdf8', 6);
-    }
+  /** Set gradual horizontal movement input (-1 = left, 0 = stop, 1 = right). */
+  setMoveInput(dir: -1 | 0 | 1): void {
+    this.moveInput = dir;
   }
 
   /**
-   * Starts the 5-second fireball volley phase:
-   * the opposing wizard launches 2 fireballs every 1s (leaving 1 safe lane to dodge into!).
+   * Starts the 5-second fireball dodge phase:
+   * the opposing wizard launches 1 large curving fireball every 1s toward the player
+   * with gentle, easy-to-dodge homing steering.
    */
   startDodgePhase(
     duration: number,
@@ -909,7 +917,7 @@ export class MagicDuelScene {
     this.dodgeActive = true;
     this.dodgeElapsed = 0;
     this.dodgeDuration = duration;
-    this.dodgeNextVolley = 0.15;
+    this.dodgeNextVolley = 0.18;
     this.dodgeVolleysSent = 0;
     this.dodgeOnHit = onPlayerHit;
     this.dodgeOnComplete = onComplete;
@@ -918,90 +926,102 @@ export class MagicDuelScene {
 
   stopDodgePhase(): void {
     this.dodgeActive = false;
+    this.moveInput = 0;
     this.dodgeOnHit = null;
     this.dodgeOnComplete = null;
     for (const fb of this.dodgeFireballs) {
       this.fxGroup.remove(fb.group);
-      this.fxGroup.remove(fb.telegraph);
       fb.shaderMat.dispose();
-      (fb.telegraph.material as THREE.Material).dispose();
     }
     this.dodgeFireballs = [];
     this.challengeMesh.visible = true;
   }
 
-  private spawnFireballVolley(): void {
-    this.enemyCastAnim = 0.42;
+  private spawnHomingFireball(): void {
+    this.enemyCastAnim = 0.45;
     this.runePulse = 0.85;
-    // Always pick 1 guaranteed safe lane so the player can dodge every volley!
-    const safeLane = Math.floor(Math.random() * 3);
-    const lanes = [0, 1, 2].filter((l) => l !== safeLane);
 
-    for (const laneIdx of lanes) {
-      const lx = LANE_XS[laneIdx];
-      const group = new THREE.Group();
-      const shaderMat = createSpellBeamShaderMaterial('#fef08a', '#ff3b30');
-      const core = new THREE.Mesh(new THREE.SphereGeometry(0.56, 14, 12), shaderMat);
-      group.add(core);
+    const group = new THREE.Group();
+    const shaderMat = createSpellBeamShaderMaterial('#fef08a', '#ff2d00');
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.68, 16, 14), shaderMat);
+    group.add(core);
 
-      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.05, 8), shaderMat);
-      tail.rotation.x = -Math.PI / 2;
-      tail.position.z = -0.62;
-      group.add(tail);
+    const outerGlow = new THREE.Mesh(
+      new THREE.SphereGeometry(0.84, 14, 12),
+      new THREE.MeshBasicMaterial({
+        color: '#f97316',
+        transparent: true,
+        opacity: 0.28,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    group.add(outerGlow);
 
-      const halo = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: this.glowTex,
-          color: '#fb923c',
-          transparent: true,
-          opacity: 0.88,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        }),
-      );
-      halo.scale.set(2.1, 2.1, 1);
-      group.add(halo);
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.92, 0.055, 8, 24),
+      new THREE.MeshBasicMaterial({
+        color: '#fde047',
+        transparent: true,
+        opacity: 0.82,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    group.add(ring);
 
-      group.position.set(lx, 1.25, this.enemyBaseZ + 0.7);
-      this.fxGroup.add(group);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.52, 1.35, 10), shaderMat);
+    tail.rotation.x = -Math.PI / 2;
+    tail.position.z = -0.82;
+    group.add(tail);
 
-      // Glowing red ground lane telegraph strip so kids clearly read where to dodge
-      const tele = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.45, this.playerBaseZ - this.enemyBaseZ + 0.8),
-        new THREE.MeshBasicMaterial({
-          color: '#ef4444',
-          transparent: true,
-          opacity: 0.28,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        }),
-      );
-      tele.rotation.x = -Math.PI / 2;
-      tele.position.set(lx, 0.06, (this.enemyBaseZ + this.playerBaseZ) * 0.5);
-      this.fxGroup.add(tele);
+    const halo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.glowTex,
+        color: '#fb923c',
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    halo.scale.set(2.9, 2.9, 1);
+    group.add(halo);
 
-      this.dodgeFireballs.push({
-        group,
-        laneX: lx,
-        z: this.enemyBaseZ + 0.7,
-        speed: 11.8,
-        hitChecked: false,
-        shaderMat,
-        telegraph: tele,
-      });
-    }
+    // Slight initial horizontal lead toward the player's current position
+    const startX = (Math.random() - 0.5) * 1.4;
+    const startZ = this.enemyBaseZ + 0.8;
+    const dx = this.playerX - startX;
+    const initVx = THREE.MathUtils.clamp(dx * 0.48, -3.2, 3.2);
+
+    group.position.set(startX, 1.45, startZ);
+    this.fxGroup.add(group);
+
+    this.dodgeFireballs.push({
+      group,
+      x: startX,
+      vx: initVx,
+      z: startZ,
+      speed: 10.6,
+      hitChecked: false,
+      shaderMat,
+      ring,
+      trailTimer: 0,
+    });
   }
 
   castPlayerSpell(onImpact?: () => void): void {
-    this.playerCastAnim = 0.45;
+    this.playerCastAnim = 0.52;
     this.runePulse = 1.0;
-    const start = new THREE.Vector3(this.playerX + 0.4, 2.3, this.playerBaseZ - 0.5);
+    const start = new THREE.Vector3(this.playerX + 0.4, 2.35, this.playerBaseZ - 0.5);
     const end = new THREE.Vector3(0, 1.9, this.enemyBaseZ + 0.4);
-    this.spawnProjectile(start, end, '#ffffff', '#38bdf8', () => {
-      this.enemyHurtAnim = 0.55;
-      this.spawnExplosion(end.x, end.y, end.z, '#38bdf8', '#facc15', 22);
-      this.spawnFloatingDmg(end.x, end.y + 1.4, end.z, '#fef08a');
-      this.shake(0.28, 0.22);
+    this.spawnCurvedSpell(start, end, '#ffffff', '#38bdf8', () => {
+      this.enemyHurtAnim = 0.6;
+      this.spawnExplosion(end.x, end.y, end.z, '#38bdf8', '#facc15', 30);
+      this.spawnExplosion(end.x, end.y + 0.4, end.z, '#ffffff', '#a78bfa', 14);
+      this.spawnFloatingDmg(end.x, end.y + 1.5, end.z, '#fef08a');
+      this.shake(0.34, 0.24);
       onImpact?.();
     });
   }
@@ -1010,7 +1030,7 @@ export class MagicDuelScene {
     this.spawnExplosion(this.playerX, 1.6, this.playerBaseZ - 0.6, '#94a3b8', '#64748b', 8);
   }
 
-  private spawnProjectile(
+  private spawnCurvedSpell(
     start: THREE.Vector3,
     end: THREE.Vector3,
     colorA: string,
@@ -1019,33 +1039,116 @@ export class MagicDuelScene {
   ): void {
     const group = new THREE.Group();
     const shaderMat = createSpellBeamShaderMaterial(colorA, colorB);
-    const bolt = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 1.15, 6, 12), shaderMat);
+
+    // Radiant inner energy core + elongated plasma comet head
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.46, 16, 14), shaderMat);
+    group.add(core);
+    const bolt = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 1.35, 8, 12), shaderMat);
     bolt.rotation.x = Math.PI / 2;
     group.add(bolt);
+
+    // Dual counter-spinning arcane rings
+    const ringMat1 = new THREE.MeshBasicMaterial({
+      color: '#fde047',
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.055, 8, 28), ringMat1);
+    group.add(ring);
+
+    const ringMat2 = new THREE.MeshBasicMaterial({
+      color: colorB,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.04, 8, 28), ringMat2);
+    ring2.rotation.y = Math.PI / 2;
+    group.add(ring2);
 
     const halo = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: this.glowTex,
         color: colorB,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.95,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
     );
-    halo.scale.set(2.3, 2.3, 1);
+    halo.scale.set(3.4, 3.4, 1);
     group.add(halo);
+
+    // Dramatic randomized 3D cubic Bézier S-curve / sweeping arc!
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const sweep1 = side * (4.2 + Math.random() * 4.4);
+    const sweep2 = Math.random() < 0.45 ? -side * (2.6 + Math.random() * 3.4) : side * (1.8 + Math.random() * 2.8);
+    const lift1 = 2.6 + Math.random() * 2.4;
+    const lift2 = 2.8 + Math.random() * 2.6;
+
+    const ctrl1 = new THREE.Vector3(
+      THREE.MathUtils.lerp(start.x, end.x, 0.3) + sweep1,
+      Math.max(start.y, end.y) + lift1,
+      THREE.MathUtils.lerp(start.z, end.z, 0.3),
+    );
+    const ctrl2 = new THREE.Vector3(
+      THREE.MathUtils.lerp(start.x, end.x, 0.72) + sweep2,
+      Math.max(start.y, end.y) + lift2,
+      THREE.MathUtils.lerp(start.z, end.z, 0.72),
+    );
 
     group.position.copy(start);
     this.fxGroup.add(group);
     this.projectiles.push({
       group,
       start: start.clone(),
+      ctrl1,
+      ctrl2,
       end: end.clone(),
       progress: 0,
-      duration: 0.4,
+      duration: 0.62,
+      colorA,
+      colorB,
       shaderMat,
+      ring,
+      ring2,
+      trailTimer: 0,
       onImpact,
+    });
+  }
+
+  private readonly trailMatCache = new Map<string, THREE.MeshBasicMaterial>();
+
+  private spawnTrailSpark(
+    x: number,
+    y: number,
+    z: number,
+    color: string,
+    scale = 0.65,
+    maxLife = 0.38,
+    driftUp = 0.8,
+  ): void {
+    let mat = this.trailMatCache.get(color);
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92 });
+      this.trailMatCache.set(color, mat);
+    }
+    const m = new THREE.Mesh(this.shardGeo, mat);
+    m.position.set(x, y, z);
+    m.scale.setScalar(scale);
+    this.fxGroup.add(m);
+    this.particles.push({
+      mesh: m,
+      vx: (Math.random() - 0.5) * 1.4,
+      vy: (Math.random() - 0.3) * 1.2 + driftUp,
+      vz: (Math.random() - 0.5) * 1.4,
+      life: 0,
+      maxLife,
+      gravity: 1.5,
+      baseScale: scale,
     });
   }
 
@@ -1142,10 +1245,30 @@ export class MagicDuelScene {
     }
     posAttr.needsUpdate = true;
 
-    // Smoothly dash player wizard to target dodge lane
-    const targetX = LANE_XS[this.playerLane];
-    this.playerX += (targetX - this.playerX) * Math.min(1, cdt * 14);
-    this.playerTilt *= Math.pow(0.08, cdt);
+    // Smooth gradual free movement across the forest clearing (no discrete lanes!)
+    const targetVx = this.dodgeActive ? this.moveInput * PLAYER_MOVE_SPEED : 0;
+    const accel = this.dodgeActive ? 14 : 7;
+    this.playerVx += (targetVx - this.playerVx) * Math.min(1, cdt * accel);
+    if (this.dodgeActive) {
+      this.playerX = THREE.MathUtils.clamp(
+        this.playerX + this.playerVx * cdt,
+        -PLAYER_MAX_X,
+        PLAYER_MAX_X,
+      );
+      if (Math.abs(this.playerVx) > 2.2) {
+        this.playerStepPuffTimer -= cdt;
+        if (this.playerStepPuffTimer <= 0) {
+          this.playerStepPuffTimer = 0.085;
+          this.spawnTrailSpark(this.playerX, 0.16, this.playerBaseZ, '#cbd5e1', 0.55, 0.34, 0.5);
+        }
+      }
+    } else {
+      // Gently glide back toward center between dodge rounds
+      this.playerX += (0 - this.playerX) * Math.min(1, cdt * 3.5);
+      this.playerStepPuffTimer = 0;
+    }
+    const targetTilt = THREE.MathUtils.clamp(-this.playerVx * 0.042, -0.34, 0.34);
+    this.playerTilt += (targetTilt - this.playerTilt) * Math.min(1, cdt * 12);
 
     // Update wizards idle/cast/recoil/orb ring rotation
     this.playerCastAnim = Math.max(0, this.playerCastAnim - cdt);
@@ -1168,7 +1291,7 @@ export class MagicDuelScene {
     );
     this.playerWizard.group.rotation.z = this.playerTilt;
     this.playerWizard.staffPivot.rotation.x =
-      -0.1 - (this.playerCastAnim > 0 ? Math.sin((this.playerCastAnim / 0.45) * Math.PI) * 0.9 : 0);
+      -0.1 - (this.playerCastAnim > 0 ? Math.sin((this.playerCastAnim / 0.52) * Math.PI) * 0.9 : 0);
     this.playerWizard.leftArmPivot.rotation.x = -0.25 + Math.sin(this.time * 2.4) * 0.1;
     this.playerWizard.group.visible = this.mode !== 'defeat' || Math.floor(this.time * 6) % 2 === 0;
 
@@ -1178,16 +1301,16 @@ export class MagicDuelScene {
       this.enemyBaseZ + eRecoilZ,
     );
     this.enemyWizard.staffPivot.rotation.x =
-      -0.1 - (this.enemyCastAnim > 0 ? Math.sin((this.enemyCastAnim / 0.42) * Math.PI) * 0.95 : 0);
+      -0.1 - (this.enemyCastAnim > 0 ? Math.sin((this.enemyCastAnim / 0.45) * Math.PI) * 0.95 : 0);
     this.enemyWizard.leftArmPivot.rotation.x = -0.3 + Math.sin(this.time * 2.8) * 0.12;
     this.enemyWizard.group.scale.setScalar(this.mode === 'victory' ? 0.65 : 1.0);
     this.enemyWizard.group.rotation.z = this.mode === 'victory' ? 0.45 : 0;
 
-    // 5-second Fireball Dodge Phase!
+    // 5-second Fireball Dodge Phase (1 gentle-homing fireball every 1s!)
     if (this.dodgeActive) {
       this.dodgeElapsed += cdt;
       if (this.dodgeVolleysSent < 5 && this.dodgeElapsed >= this.dodgeNextVolley) {
-        this.spawnFireballVolley();
+        this.spawnHomingFireball();
         this.dodgeVolleysSent += 1;
         this.dodgeNextVolley += 1.0;
       }
@@ -1197,47 +1320,89 @@ export class MagicDuelScene {
       ) {
         const done = this.dodgeOnComplete;
         this.stopDodgePhase();
-        // Gently return player to center lane after surviving the barrage
-        this.playerLane = 1;
         done?.();
       }
     }
 
-    // Advance dodge fireballs
+    // Advance homing fireballs with gentle, easy-to-dodge steering & fiery comet trails
     for (let i = this.dodgeFireballs.length - 1; i >= 0; i--) {
       const fb = this.dodgeFireballs[i];
       fb.z += fb.speed * cdt;
-      fb.group.position.set(fb.laneX, 1.25 + Math.sin(this.time * 12 + fb.laneX) * 0.08, fb.z);
+
+      // Gentle follow-target steering while far away; stops steering close-in so dodging feels fair & fun!
+      if (fb.z < this.playerBaseZ - 3.6) {
+        const desiredVx = THREE.MathUtils.clamp((this.playerX - fb.x) * 1.15, -2.6, 2.6);
+        fb.vx += (desiredVx - fb.vx) * Math.min(1, cdt * 1.9);
+      }
+      fb.x = THREE.MathUtils.clamp(fb.x + fb.vx * cdt, -PLAYER_MAX_X - 0.5, PLAYER_MAX_X + 0.5);
+
+      const fy = 1.4 + Math.sin(this.time * 12 + fb.x) * 0.1;
+      fb.group.position.set(fb.x, fy, fb.z);
+      fb.group.rotation.y = Math.atan2(fb.vx, fb.speed);
+      fb.ring.rotation.z = this.time * 6.5;
       fb.shaderMat.uniforms.uTime.value = this.time;
 
-      if (!fb.hitChecked && Math.abs(fb.z - this.playerBaseZ) < 0.72) {
+      fb.trailTimer -= cdt;
+      if (fb.trailTimer <= 0) {
+        fb.trailTimer = 0.025;
+        this.spawnTrailSpark(
+          fb.x + (Math.random() - 0.5) * 0.35,
+          fy + (Math.random() - 0.5) * 0.25,
+          fb.z - 0.45,
+          Math.random() < 0.5 ? '#fde047' : '#f97316',
+          0.7 + Math.random() * 0.35,
+          0.42,
+          1.1,
+        );
+      }
+
+      if (!fb.hitChecked && Math.abs(fb.z - this.playerBaseZ) < 0.8) {
         fb.hitChecked = true;
-        if (Math.abs(fb.laneX - this.playerX) < 1.15) {
-          // Direct hit!
+        if (Math.abs(fb.x - this.playerX) < 1.15) {
           this.playerHurtAnim = 0.55;
-          this.spawnExplosion(this.playerX, 1.4, this.playerBaseZ, '#ef4444', '#facc15', 18);
+          this.spawnExplosion(this.playerX, 1.4, this.playerBaseZ, '#ef4444', '#facc15', 22);
           this.spawnFloatingDmg(this.playerX, 2.7, this.playerBaseZ, '#fb7185');
           this.shake(0.32, 0.22);
           this.fxGroup.remove(fb.group);
-          this.fxGroup.remove(fb.telegraph);
           fb.shaderMat.dispose();
-          (fb.telegraph.material as THREE.Material).dispose();
           this.dodgeFireballs.splice(i, 1);
           this.dodgeOnHit?.();
           continue;
         }
       }
 
-      if (fb.z > this.playerBaseZ + 2.8) {
+      if (fb.z > this.playerBaseZ + 3.2) {
         this.fxGroup.remove(fb.group);
-        this.fxGroup.remove(fb.telegraph);
         fb.shaderMat.dispose();
-        (fb.telegraph.material as THREE.Material).dispose();
         this.dodgeFireballs.splice(i, 1);
       }
     }
 
-    // Update player spell projectiles
+    // Update curved cubic Bézier player spell projectiles + sparkling comet ribbons!
+    const tmpPos = new THREE.Vector3();
+    const tmpNext = new THREE.Vector3();
+    const evalCubic = (
+      out: THREE.Vector3,
+      p0: THREE.Vector3,
+      p1: THREE.Vector3,
+      p2: THREE.Vector3,
+      p3: THREE.Vector3,
+      t: number,
+    ): void => {
+      const u = 1 - t;
+      const u2 = u * u;
+      const t2 = t * t;
+      const c0 = u2 * u;
+      const c1 = 3 * u2 * t;
+      const c2 = 3 * u * t2;
+      const c3 = t2 * t;
+      out.set(
+        c0 * p0.x + c1 * p1.x + c2 * p2.x + c3 * p3.x,
+        c0 * p0.y + c1 * p1.y + c2 * p2.y + c3 * p3.y,
+        c0 * p0.z + c1 * p1.z + c2 * p2.z + c3 * p3.z,
+      );
+    };
+
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.progress += cdt / p.duration;
@@ -1249,9 +1414,34 @@ export class MagicDuelScene {
         p.onImpact();
         continue;
       }
-      const t = p.progress;
-      p.group.position.lerpVectors(p.start, p.end, t);
-      p.group.position.y += Math.sin(t * Math.PI) * 1.35;
+      const t = Math.min(1, p.progress);
+      // Slight smooth ease-in-out for dramatic arcane swoop
+      const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      evalCubic(tmpPos, p.start, p.ctrl1, p.ctrl2, p.end, eased);
+      p.group.position.copy(tmpPos);
+
+      // Point comet head along curve tangent
+      evalCubic(tmpNext, p.start, p.ctrl1, p.ctrl2, p.end, Math.min(1, eased + 0.03));
+      p.group.lookAt(tmpNext);
+      p.ring.rotation.z = this.time * 9.5;
+      p.ring2.rotation.x = -this.time * 8.0;
+
+      // Lush sparkling arcane comet trail along the curved trajectory!
+      p.trailTimer -= cdt;
+      if (p.trailTimer <= 0) {
+        p.trailTimer = 0.016;
+        const pick = Math.random();
+        const col = pick < 0.35 ? '#ffffff' : pick < 0.7 ? p.colorB : '#fde047';
+        this.spawnTrailSpark(
+          tmpPos.x + (Math.random() - 0.5) * 0.25,
+          tmpPos.y + (Math.random() - 0.5) * 0.25,
+          tmpPos.z + (Math.random() - 0.5) * 0.25,
+          col,
+          0.6 + Math.random() * 0.35,
+          0.42,
+          0.6,
+        );
+      }
     }
 
     // Update burst particles
