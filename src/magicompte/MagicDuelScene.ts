@@ -171,19 +171,21 @@ function createForestClearingTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createMinusOneTexture(color: string): THREE.CanvasTexture {
+function createMinusOneTexture(color: string, label = '-1'): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 160;
-  c.height = 100;
+  c.width = label === '-2' ? 200 : 160;
+  c.height = label === '-2' ? 120 : 100;
   const ctx = c.getContext('2d')!;
-  ctx.font = '700 68px "Fredoka", "Nunito", Arial, sans-serif';
+  const cx = c.width * 0.5;
+  const cy = c.height * 0.52;
+  ctx.font = `700 ${label === '-2' ? 84 : 68}px "Fredoka", "Nunito", Arial, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.lineWidth = 10;
+  ctx.lineWidth = label === '-2' ? 12 : 10;
   ctx.strokeStyle = '#0f172a';
-  ctx.strokeText('-1', 80, 52);
+  ctx.strokeText(label, cx, cy);
   ctx.fillStyle = color;
-  ctx.fillText('-1', 80, 52);
+  ctx.fillText(label, cx, cy);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.needsUpdate = true;
@@ -1359,19 +1361,35 @@ export class MagicDuelScene {
     });
   }
 
-  castPlayerSpell(onImpact?: () => void): void {
-    this.playerCastAnim = 0.52;
-    this.runePulse = 1.0;
+  castPlayerSpell(onImpact?: () => void, empowered = false): void {
+    this.playerCastAnim = empowered ? 0.68 : 0.52;
+    this.runePulse = empowered ? 1.4 : 1.0;
     const start = new THREE.Vector3(this.playerX + 0.4, 2.35, this.playerBaseZ - 0.5);
     const end = new THREE.Vector3(0, 1.9, this.enemyBaseZ + 0.4);
-    this.spawnCurvedSpell(start, end, '#ffffff', '#38bdf8', () => {
-      this.enemyHurtAnim = 0.6;
-      this.spawnExplosion(end.x, end.y, end.z, '#38bdf8', '#facc15', 30);
-      this.spawnExplosion(end.x, end.y + 0.4, end.z, '#ffffff', '#a78bfa', 14);
-      this.spawnFloatingDmg(end.x, end.y + 1.5, end.z, '#fef08a');
-      this.shake(0.34, 0.24);
-      onImpact?.();
-    });
+    const colorA = empowered ? '#fef08a' : '#ffffff';
+    const colorB = empowered ? '#f97316' : '#38bdf8';
+    this.spawnCurvedSpell(
+      start,
+      end,
+      colorA,
+      colorB,
+      () => {
+        this.enemyHurtAnim = empowered ? 0.85 : 0.6;
+        if (empowered) {
+          this.spawnMegaFieryExplosion(end.x, end.y, end.z);
+          this.spawnFloatingDmg(end.x, end.y + 1.8, end.z, '#ffedd5', '-2');
+          this.shake(0.6, 0.38);
+        } else {
+          this.spawnExplosion(end.x, end.y, end.z, '#38bdf8', '#facc15', 30);
+          this.spawnExplosion(end.x, end.y + 0.4, end.z, '#ffffff', '#a78bfa', 14);
+          this.spawnFloatingDmg(end.x, end.y + 1.5, end.z, '#fef08a', '-1');
+          this.shake(0.34, 0.24);
+        }
+        onImpact?.();
+      },
+      null,
+      empowered ? 1.85 : 1.0,
+    );
   }
 
   triggerFizzle(): void {
@@ -1385,8 +1403,10 @@ export class MagicDuelScene {
     colorB: string,
     onImpact: () => void,
     targetMonster?: ForestMonster | null,
+    scale = 1.0,
   ): void {
     const group = new THREE.Group();
+    if (scale !== 1.0) group.scale.setScalar(scale);
     const shaderMat = createSpellBeamShaderMaterial(colorA, colorB);
 
     // Radiant inner energy core + elongated plasma comet head
@@ -1666,19 +1686,90 @@ export class MagicDuelScene {
     }
   }
 
-  private spawnFloatingDmg(x: number, y: number, z: number, color: string): void {
+  private spawnMegaFieryExplosion(x: number, y: number, z: number): void {
+    // 1. Massive layered white / gold / blazing-orange / crimson flash blooms
+    this.spawnFlash(x, y + 0.2, z, '#ffffff', 2.4, 13.5, 0.36);
+    this.spawnFlash(x, y + 0.25, z, '#fde047', 3.2, 16.0, 0.52);
+    this.spawnFlash(x, y + 0.3, z, '#f97316', 3.6, 18.5, 0.66);
+    this.spawnFlash(x, y + 0.15, z, '#ef4444', 2.8, 14.5, 0.78);
+
+    // 2. Quadruple huge shockwave rings (ground fire blast + gold + tilted + vertical)
+    this.spawnShockRing(x, 0.16, z, '#f97316', 11.5, 0.66);
+    this.spawnShockRing(x, 0.24, z, '#fde047', 8.5, 0.48);
+    this.spawnShockRing(x, y, z, '#ffffff', 7.8, 0.44, -0.35, 0.55);
+    this.spawnShockRing(x, y + 0.3, z, '#ef4444', 9.2, 0.58, -1.05, -0.4);
+
+    // 3. 56 fiery tumbling shards blasting far outward
+    const mats = [
+      this.getCachedBasicMat('#ffffff'),
+      this.getCachedBasicMat('#fef08a'),
+      this.getCachedBasicMat('#f97316'),
+      this.getCachedBasicMat('#ef4444'),
+    ];
+    const shardCount = 56;
+    for (let i = 0; i < shardCount; i++) {
+      const m = new THREE.Mesh(this.shardGeo, mats[i % mats.length]);
+      m.position.set(x, y, z);
+      const s = 1.15 + Math.random() * 1.65;
+      m.scale.setScalar(s);
+      this.fxGroup.add(m);
+      const angle = (i / shardCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
+      const spd = 4.5 + Math.random() * 9.5;
+      this.particles.push({
+        mesh: m,
+        vx: Math.cos(angle) * spd,
+        vy: 3.5 + Math.random() * 8.5,
+        vz: Math.sin(angle) * spd,
+        life: 0,
+        maxLife: 0.72 + Math.random() * 0.48,
+        gravity: 10.5,
+        baseScale: s,
+      });
+    }
+
+    // 4. 28 rising glowing fire embers
+    for (let i = 0; i < 28; i++) {
+      const m = new THREE.Mesh(this.shardGeo, mats[(i % 3) + 1]);
+      m.position.set(
+        x + (Math.random() - 0.5) * 2.4,
+        y + (Math.random() - 0.5) * 1.4,
+        z + (Math.random() - 0.5) * 2.4,
+      );
+      const s = 0.65 + Math.random() * 0.85;
+      m.scale.setScalar(s);
+      this.fxGroup.add(m);
+      const angle = Math.random() * Math.PI * 2;
+      const spd = 1.8 + Math.random() * 4.6;
+      this.particles.push({
+        mesh: m,
+        vx: Math.cos(angle) * spd,
+        vy: 4.5 + Math.random() * 6.5,
+        vz: Math.sin(angle) * spd,
+        life: 0,
+        maxLife: 0.85 + Math.random() * 0.55,
+        gravity: -2.2,
+        baseScale: s,
+      });
+    }
+  }
+
+  private spawnFloatingDmg(x: number, y: number, z: number, color: string, label = '-1'): void {
     const sprite = new THREE.Sprite(
       new THREE.SpriteMaterial({
-        map: createMinusOneTexture(color),
+        map: createMinusOneTexture(color, label),
         transparent: true,
         depthTest: false,
       }),
     );
     sprite.position.set(x, y, z);
-    sprite.scale.set(1.65, 1.05, 1);
+    if (label === '-2') {
+      sprite.scale.set(2.8, 1.65, 1);
+    } else {
+      sprite.scale.set(1.65, 1.05, 1);
+    }
     sprite.renderOrder = 100;
     this.fxGroup.add(sprite);
-    this.floats.push({ sprite, life: 0, maxLife: 0.95 });
+    this.floats.push({ sprite, life: 0, maxLife: label === '-2' ? 1.25 : 0.95 });
   }
 
   private shake(intensity: number, duration: number): void {

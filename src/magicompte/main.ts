@@ -8,7 +8,7 @@ const AUTO_SUBMIT_MS = 1900;
 const DODGE_DURATION_S = 5.0;
 const WALK_DURATION_S = 10.0;
 
-type AnswerMode = 'wand' | 'buttons';
+type AnswerPhase = 'choose' | 'trace';
 
 interface Sparkle {
   x: number;
@@ -24,7 +24,7 @@ const canvas = document.querySelector<HTMLCanvasElement>('#mc-canvas')!;
 const uiRoot = document.querySelector<HTMLElement>('#mc-ui')!;
 const scene = new MagicDuelScene(canvas);
 
-let mode: AnswerMode = 'wand';
+let phase: AnswerPhase = 'choose';
 let playerHp = MAX_HP;
 let enemyHp = MAX_HP;
 let streak = 0;
@@ -123,14 +123,19 @@ function drawWandPad(dt: number): void {
   const h = padCanvas.clientHeight;
   ctx.clearRect(0, 0, w, h);
 
+  // Pale tracing guide of the correct answer for the kid to follow
   ctx.save();
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([6, 6]);
-  ctx.beginPath();
-  ctx.moveTo(w * 0.5, 12);
-  ctx.lineTo(w * 0.5, h - 12);
-  ctx.stroke();
+  const guideText = String(challenge.answer);
+  const fontSize = Math.round(Math.min(h * 0.86, guideText.length > 1 ? w * 0.42 : w * 0.56));
+  ctx.font = `700 ${fontSize}px "Fredoka", "Nunito", system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(254, 240, 138, 0.2)';
+  ctx.fillText(guideText, w * 0.5, h * 0.53);
+  ctx.setLineDash([7, 7]);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(254, 240, 138, 0.42)';
+  ctx.strokeText(guideText, w * 0.5, h * 0.53);
   ctx.restore();
 
   const allStrokes = activeStroke ? [...strokes, activeStroke] : strokes;
@@ -257,18 +262,42 @@ function bindPadEvents(): void {
   padCanvas.addEventListener('pointercancel', endStroke);
 }
 
+function castSpellForCorrectAnswer(empowered: boolean): void {
+  if (busy || dodging || walking || gameOver) return;
+  busy = true;
+  autoSubmitStart = null;
+  const dmg = empowered ? 2 : 1;
+  setFeedback(
+    empowered
+      ? `🔥 ${challenge.answer} parfait ! SUPER SORT ×2 !`
+      : `✨ Sort lancé (×1) !`,
+    'ok',
+  );
+  scene.castPlayerSpell(() => {
+    enemyHp = Math.max(0, enemyHp - dmg);
+    if (enemyHp <= 0) {
+      gameOver = true;
+      busy = false;
+      scene.setDuelMode('victory');
+      renderUi();
+      return;
+    }
+    phase = 'choose';
+    renderUi();
+    window.setTimeout(() => {
+      if (!gameOver && playerHp > 0 && enemyHp > 0) {
+        startForestWalk();
+      }
+    }, empowered ? 650 : 450);
+  }, empowered);
+}
+
 function submitWandAnswer(): void {
-  if (busy || dodging || gameOver) return;
+  if (busy || dodging || walking || gameOver || phase !== 'trace') return;
   const res = recognizeDigit(strokes);
-  if (res.digit === null || res.confidence < 0.22) {
-    scene.triggerFizzle();
-    setFeedback('Écris le chiffre plus clairement ✨', 'warn');
-    clearStrokes();
-    return;
-  }
-  const guessed = res.digit;
+  const wellWritten = res.digit === challenge.answer && res.confidence > 0.2;
   clearStrokes();
-  resolveAnswer(guessed);
+  castSpellForCorrectAnswer(wellWritten);
 }
 
 function startForestWalk(): void {
@@ -306,6 +335,7 @@ function startForestWalk(): void {
       if (playerHp > 0 && enemyHp > 0 && !gameOver) {
         challenge = generateMathChallenge(challenge.text);
         scene.setChallengeText(challenge.text);
+        phase = 'choose';
         renderUi();
         setFeedback('Le sorcier rival revient !', 'warn');
       }
@@ -353,30 +383,22 @@ function startDodge(): void {
 }
 
 function resolveAnswer(guessed: number, btnEl?: HTMLButtonElement): void {
-  if (busy || dodging || walking || gameOver) return;
+  if (busy || dodging || walking || gameOver || phase !== 'choose') return;
   busy = true;
   autoSubmitStart = null;
 
   if (guessed === challenge.answer) {
     streak += 1;
     btnEl?.classList.add('correct');
-    setFeedback(`✨ ${guessed} ! Sort réussi !`, 'ok');
-    scene.castPlayerSpell(() => {
-      enemyHp = Math.max(0, enemyHp - 1);
-      if (enemyHp <= 0) {
-        gameOver = true;
-        busy = false;
-        scene.setDuelMode('victory');
-        renderUi();
-        return;
-      }
+    setFeedback(`✨ Bravo ! Trace ${challenge.answer} pour un sort ×2 !`, 'ok');
+    window.setTimeout(() => {
+      if (gameOver || dodging || walking) return;
+      busy = false;
+      phase = 'trace';
+      clearStrokes();
       renderUi();
-      window.setTimeout(() => {
-        if (!gameOver && playerHp > 0 && enemyHp > 0) {
-          startForestWalk();
-        }
-      }, 450);
-    });
+      setFeedback(`Trace ${challenge.answer} pour DOUBLER le sort !`, 'warn');
+    }, 340);
   } else {
     streak = 0;
     btnEl?.classList.add('wrong');
@@ -393,6 +415,7 @@ function resetGame(): void {
   playerHp = MAX_HP;
   enemyHp = MAX_HP;
   streak = 0;
+  phase = 'choose';
   busy = false;
   dodging = false;
   walking = false;
@@ -409,19 +432,19 @@ function resetGame(): void {
 
 function renderUi(): void {
   const bottomHtml =
-    mode === 'wand'
+    phase === 'trace'
       ? `
       <div class="mc-pad-shell">
         <div class="mc-pad-wrap">
           <canvas id="mc-pad-canvas" class="mc-pad-canvas"></canvas>
-          <div class="mc-pad-hint" id="mc-pad-hint">🪄 Écris la réponse ici</div>
+          <div class="mc-pad-hint" id="mc-pad-hint">Trace le ${challenge.answer} pour ×2 🔥</div>
           <div class="mc-detect-badge" id="mc-detect-badge" hidden></div>
           <div class="mc-auto-bar" id="mc-auto-bar"></div>
         </div>
         <div class="mc-pad-actions">
           <button class="mc-action-btn clear" id="mc-clear" type="button">↺ Effacer</button>
-          <button class="mc-action-btn choices" id="mc-quick-choices" type="button">🔢 Choix</button>
-          <button class="mc-action-btn cast" id="mc-cast" type="button">⚡ Lancer</button>
+          <button class="mc-action-btn choices" id="mc-skip-trace" type="button">⏭ Lancer ×1</button>
+          <button class="mc-action-btn cast" id="mc-cast" type="button">🔥 Lancer ×2</button>
         </div>
       </div>`
       : `
@@ -474,9 +497,9 @@ function renderUi(): void {
         </div>
         ${streak >= 2 ? `<div class="mc-streak">🔥 Série ×${streak}</div>` : ''}
       </div>
-      <div class="mc-mode-toggle" role="group" aria-label="Mode de réponse">
-        <button class="mc-mode-btn${mode === 'wand' ? ' active' : ''}" id="mc-mode-wand" type="button">🪄 Baguette</button>
-        <button class="mc-mode-btn${mode === 'buttons' ? ' active' : ''}" id="mc-mode-buttons" type="button">🔢 Choix</button>
+      <div class="mc-mode-toggle" aria-label="Étape">
+        <span class="mc-mode-btn${phase === 'choose' ? ' active' : ''}">1. Choix</span>
+        <span class="mc-mode-btn${phase === 'trace' ? ' active' : ''}">2. Trace ×2</span>
       </div>
     </div>
 
@@ -494,24 +517,6 @@ function renderUi(): void {
     ${walkOverlayHtml}
     ${modalHtml}
   `;
-
-  uiRoot.querySelector('#mc-mode-wand')?.addEventListener('click', () => {
-    if (mode === 'wand') return;
-    mode = 'wand';
-    clearStrokes();
-    renderUi();
-  });
-  uiRoot.querySelector('#mc-mode-buttons')?.addEventListener('click', () => {
-    if (mode === 'buttons') return;
-    mode = 'buttons';
-    autoSubmitStart = null;
-    renderUi();
-  });
-  uiRoot.querySelector('#mc-quick-choices')?.addEventListener('click', () => {
-    mode = 'buttons';
-    autoSubmitStart = null;
-    renderUi();
-  });
 
   if (dodging) {
     const surface = uiRoot.querySelector<HTMLElement>('#mc-dodge-overlay');
@@ -546,9 +551,13 @@ function renderUi(): void {
     });
   }
 
-  if (mode === 'wand' && !dodging && !walking) {
+  if (phase === 'trace' && !dodging && !walking) {
     bindPadEvents();
     uiRoot.querySelector('#mc-clear')?.addEventListener('click', clearStrokes);
+    uiRoot.querySelector('#mc-skip-trace')?.addEventListener('click', () => {
+      clearStrokes();
+      castSpellForCorrectAnswer(false);
+    });
     uiRoot.querySelector('#mc-cast')?.addEventListener('click', submitWandAnswer);
   } else {
     padCanvas = null;
@@ -607,7 +616,7 @@ function loop(now: number): void {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
   scene.update(dt);
-  if (mode === 'wand' && !dodging && !walking) {
+  if (phase === 'trace' && !dodging && !walking) {
     drawWandPad(dt);
   }
   requestAnimationFrame(loop);
